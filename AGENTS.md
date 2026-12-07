@@ -21,7 +21,7 @@ PurchaseOptionController → PurchaseOptionInferenceService
 ## 비용·보안·배포
 - 실제 OpenAI 호출과 평가 실행은 사용자가 비용을 승인한 범위에서만 한다. 평가 예산 원장(`scripts/eval-diverse.cjs`)을 우회하지 않는다.
 - `.env`·비밀값을 출력·커밋하지 않는다. 로그·평가 데이터의 실제 요청·응답 본문은 보고서에 옮기지 않는다.
-- commit·push·배포는 명시적 지시가 있을 때만 한다. main push는 운영 배포이며 평가 데이터셋이 새 ID로 복원되므로, 배포 전 백업과 배포 후 복원을 한다.
+- commit·push·배포는 명시적 지시가 있을 때만 한다. main push는 Railway 운영 배포다. 평가 데이터는 Railway 볼륨(`/app/data/evaluation`)에 남아 배포 후 복원이 필요 없지만, 배포 전 백업 ZIP은 받는다. 배포 후 데이터셋 목록이 비어 있으면 볼륨 연결을 확인하고 백업으로 복원한다.
 - 사용자 미커밋 변경을 지우는 `reset --hard`, `clean`, 강제 checkout을 하지 않는다.
 
 ## 빌드·검증
