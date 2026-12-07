@@ -1,4 +1,5 @@
 // 평가 원장과 실행 결과로 버전별 판정 지표를 집계한다. AI·서버를 호출하지 않는다.
+// 판정 지표와 함께 응답 유형(빈 값·수량 계층·근거 없는 수량 1개·검증 오류 코드)도 버전별로 센다.
 // 사용법: node scripts/eval-metrics.cjs logs/<평가폴더> [계획파일] [--json]
 'use strict';
 const fs = require('node:fs');
@@ -123,9 +124,46 @@ function wilson(k, n) {
   return { rate: p, low: Math.max(0, center - half), high: Math.min(1, center + half) };
 }
 
-function summarize(entries, gold = false) {
+// 같은 상품을 다시 실행했으면 마지막 실행만 쓴다.
+function latestByCase(entries) {
   const latest = new Map(); let repeats = 0;
   for (const e of entries) { if (latest.has(e.caseId)) repeats++; latest.set(e.caseId, e); }
+  return { latest, repeats };
+}
+
+// 응답 유형 집계. 채점과 무관하게 저장된 응답만 본다. 규칙은 scripts/analysis/mapping-issues.cjs와 같다.
+// 승인은 response.success(서버 검증 통과)이며, 정책 보류(autoApplyCandidate=false)도 승인으로 센다.
+function responseIssues(entries) {
+  const out = { responses: 0, approved: 0, emptyResponses: 0, emptyRows: 0, qtyFromPack: 0, qtyUngrounded1: 0, codes: {} };
+  for (const { run } of latestByCase(entries).latest.values()) {
+    const r = run && run.response;
+    if (!r) continue;
+    out.responses++; if (r.success === true) out.approved++;
+    const maps = (r.aiAssessment && r.aiAssessment.mappings) || [];
+    const facts = (r.aiAssessment && r.aiAssessment.quantityEvidence && r.aiAssessment.quantityEvidence.facts) || [];
+    const empty = maps.filter(m => m && String(m.value ?? '').trim() === '');
+    if (empty.length) { out.emptyResponses++; out.emptyRows += empty.length; }
+    for (const m of maps) {
+      if (!m || m.targetPurchaseOptionName !== '수량') continue;
+      const ops = (m.calculation && m.calculation.operands) || [];
+      if (!ops.length && /^1개$/.test(m.value || '')) out.qtyUngrounded1++;
+      // 같은 숫자·단위의 사실이 판매 단위 개수(COUNT/TOTAL) 없이 포장 내 개수(PACK)로만 있으면 계층 불일치다.
+      for (const op of ops) {
+        const same = facts.filter(x => String(x.amount) === String(op.amount) && x.unit === op.unit);
+        if (same.length && !same.some(x => x.measure === 'COUNT' && x.scope === 'TOTAL') && same.some(x => x.scope === 'PACK')) out.qtyFromPack++;
+      }
+    }
+    for (const code of new Set((r.validationErrors || []).map(e => String(e).split(':')[0].trim().slice(0, 60))))
+      out.codes[code] = (out.codes[code] || 0) + 1;
+  }
+  out.codes = Object.fromEntries(Object.entries(out.codes).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  return out;
+}
+
+const versionView = list => ({ gold: summarize(list, true), baseline: summarize(list, false), issues: responseIssues(list) });
+
+function summarize(entries, gold = false) {
+  const { latest, repeats } = latestByCase(entries);
   const counts = { APPROVED_CORRECT: 0, FALSE_APPROVAL: 0, REVIEW_BUT_CORRECT: 0, REVIEW_AND_WRONG: 0, UNSCORED: 0, ERROR: 0 };
   const targets = {}, reasons = {};
   // 오답 판정 상품 중 틀린 행이 모두 표기 차이 의심인 상품 수. 이 수만큼이 지표의 낙관적 상한이다.
@@ -179,8 +217,7 @@ function collect(dir, trialIds, reviews = null) {
     byVersion.get(version).push({ caseId: e.caseId, costUsd: e.costUsd, run });
   }
   const ledger = accounting(events);
-  return { versions: Object.fromEntries([...byVersion].map(([v, list]) =>
-      [v, { gold: summarize(list, true), baseline: summarize(list, false) }])),
+  return { versions: Object.fromEntries([...byVersion].map(([v, list]) => [v, versionView(list)])),
     budget: { limitUsd: BUDGET_USD, accountedUsd: ledger.spent, remainingUsd: BUDGET_USD - ledger.spent, pending: ledger.pending.length } };
 }
 
@@ -196,8 +233,7 @@ function collectSnapshot(snapshot) {
     if (!byVersion.has(version)) byVersion.set(version, []);
     byVersion.get(version).push({ caseId: item.testCase.id, costUsd: null, run });
   }
-  return { versions: Object.fromEntries([...byVersion].map(([v, list]) =>
-      [v, { gold: summarize(list, true), baseline: summarize(list, false) }])), budget: null };
+  return { versions: Object.fromEntries([...byVersion].map(([v, list]) => [v, versionView(list)])), budget: null };
 }
 
 const pct = r => r ? `${(r.rate * 100).toFixed(1)}% [${(r.low * 100).toFixed(1)}–${(r.high * 100).toFixed(1)}]` : '-';
@@ -224,6 +260,13 @@ function render(result, planSize) {
         || b[1].reviewedCorrect - a[1].reviewedCorrect || a[0].localeCompare(b[0])).slice(0, 12))
       lines.push(`    ${t.padEnd(14)} 승인 ${v.approvedRows}행 중 오답 ${v.approvedWrong} | 검토 ${v.reviewedRows}행 중 정답 ${v.reviewedCorrect}`);
     if (s.topReviewReasons.length) lines.push('  검토 사유: ' + s.topReviewReasons.map(([k, n]) => `${k} ${n}`).join(', '));
+    const i = view.issues;
+    if (i) {
+      lines.push(`  응답 유형(응답 ${i.responses}건): 승인 ${i.approved} · 빈 값 응답 ${i.emptyResponses}(${i.emptyRows}행)`
+        + ` · 수량←PACK 피연산자 ${i.qtyFromPack} · 근거 없는 수량=1개 ${i.qtyUngrounded1}`);
+      const codes = Object.entries(i.codes).slice(0, 8);
+      if (codes.length) lines.push('  검증 오류(응답당 1회): ' + codes.map(([k, n]) => `${k} ${n}`).join(', '));
+    }
   }
   const b = result.budget;
   if (b) lines.push(`\n예산 원장 $${b.accountedUsd.toFixed(4)} / $${b.limitUsd} (남은 $${b.remainingUsd.toFixed(4)}, 미완료 예약 ${b.pending})`);
@@ -273,5 +316,5 @@ function main() {
   console.log(json ? JSON.stringify(result, null, 2) : render(result, planSize));
 }
 
-module.exports = { EMPTY_MARK, classify, wilson, summarize, collect, collectSnapshot, compareValue, nearMatch, listReferenceOmitted, rescore, loadReviews, assertSameSource, readLines };
+module.exports = { EMPTY_MARK, classify, wilson, summarize, responseIssues, render, collect, collectSnapshot, compareValue, nearMatch, listReferenceOmitted, rescore, loadReviews, assertSameSource, readLines };
 if (require.main === module) try { main(); } catch (e) { console.error(e.message); process.exitCode = 1; }
