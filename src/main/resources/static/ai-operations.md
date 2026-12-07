@@ -109,7 +109,7 @@ purchase-option:
 | `UNKNOWN_OPTION_ID` | 요청에 없는 optionId |
 | `INVALID_PURCHASE_OPTION` | 허용 이름 밖의 targetPurchaseOptionName |
 | `DUPLICATE_MAPPING` | 같은 optionId·구매옵션명 중복 |
-| `EMPTY_VALUE` | null 매핑 또는 필수 ID·구매옵션명·값이 null/blank |
+| `EMPTY_VALUE` | null 매핑 또는 필수 ID·구매옵션명이 null/blank. 단품 ID·구매옵션명이 있고 value만 null/blank인 항목은 검증 전에 `BlankValueOmission`이 매핑 생략으로 제거한다(v46). 제거 후 단품 누락·수량 근거는 기존 검증이 확인한다. |
 | `INVALID_RESPONSE` | 응답 파싱·완료 검증 또는 ResultValidator의 구조·단위·최종 조합 검사 실패 |
 | `LOW_CONFIDENCE` | 재추론 신뢰도 기준을 켰을 때 최저 confidence가 기준 미달 |
 | `INCONSISTENT_OPTION_COVERAGE` | 한 구매옵션이 일부 단품에만 매핑됨 |

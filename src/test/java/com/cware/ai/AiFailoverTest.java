@@ -122,14 +122,25 @@ class AiFailoverTest {
         unknown.add(new MappingProposal.Entry("999", "색상", "블랙", .95));
         var duplicate = new ArrayList<>(good.mappings());
         duplicate.add(good.mappings().get(0));
+        // 값만 빈 항목은 BlankValueOmission이 생략으로 처리하므로, 키가 빈 항목으로 EMPTY_VALUE 재시도를 확인한다.
         var blank = new ArrayList<>(good.mappings());
-        blank.set(0, new MappingProposal.Entry("1", "색상", " ", .95));
+        blank.add(new MappingProposal.Entry("1", " ", "블랙", .95));
         return Stream.of(Arguments.of(new MappingProposal(false, .95, good.mappings(), "불확실"), AiRetryReason.CERTAIN_FALSE),
                 Arguments.of(new MappingProposal(true, .95, missing, "누락"), AiRetryReason.MISSING_OPTION_MAPPING),
                 Arguments.of(new MappingProposal(true, .95, invalid, "허용되지 않음"), AiRetryReason.INVALID_PURCHASE_OPTION),
                 Arguments.of(new MappingProposal(true, .95, unknown, "없는 ID"), AiRetryReason.UNKNOWN_OPTION_ID),
                 Arguments.of(new MappingProposal(true, .95, duplicate, "중복"), AiRetryReason.DUPLICATE_MAPPING),
                 Arguments.of(new MappingProposal(true, .95, blank, "빈 값"), AiRetryReason.EMPTY_VALUE));
+    }
+
+    @Test void blankValueOnlyLightIsOmittedWithoutFullRetry() throws Exception {
+        var withBlank = new ArrayList<>(good().mappings());
+        withBlank.add(new MappingProposal.Entry("1", "색상", "", 0.0));
+        when(model.call(any(Prompt.class))).thenReturn(response(new MappingProposal(true, .95, withBlank, "빈 값 포함")));
+        var result = service("AUTO", AiRetryProperties.defaults()).infer(request);
+        assertThat(result.success()).isTrue();
+        assertThat(result.aiUsage()).extracting(AiCallUsage::retryCount).containsExactly(0);
+        verify(model, times(1)).call(any(Prompt.class));
     }
 
     @ParameterizedTest @MethodSource("failures")

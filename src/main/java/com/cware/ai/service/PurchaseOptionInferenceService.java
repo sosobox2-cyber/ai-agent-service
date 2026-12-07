@@ -37,7 +37,7 @@ public class PurchaseOptionInferenceService {
         List<AiCallUsage> usage = new ArrayList<>();
         MappingProposal proposal = ai.infer(request, usage::add);
         proposal = PackCapacityNormalizer.normalize(request,
-                ImplicitSingleQuantityPolicy.normalize(request, proposal));
+                ImplicitSingleQuantityPolicy.normalize(request, BlankValueOmission.normalize(proposal)));
         // 제안된 매핑을 검증하고 신뢰도를 평가한 응답에 AI 사용량을 포함한다.
         return assess(request, hash, proposal).withUsage(usage);
     }
