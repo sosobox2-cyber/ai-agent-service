@@ -31,6 +31,29 @@ class AutoApplyPolicyTest {
         assertThat(held.items()).isNotEmpty();
         assertThat(held.serverAssessment().decisionCode()).isEqualTo("ACCEPTED_REVIEW_POLICY");
         assertThat(held.serverAssessment().reason()).contains("모델명/품번");
+        assertThat(held.serverAssessment().reviewTargets()).containsExactly("모델명/품번");
+        assertThat(held.resultStatus()).isEqualTo("CONFIRM_REQUIRED");
+    }
+
+    @Test void resultStatusSurvivesSerializationAndIsIgnoredWhenStoredRunsAreRead() throws Exception {
+        var proposal = new MappingProposal(true, .95, List.of(new MappingProposal.Entry("1", "색상", "블랙", .95)), "색상만 판단");
+        var held = infer(List.of("색상", "모델명/품번"), proposal);
+        var mapper = new ObjectMapper();
+        var json = mapper.readTree(mapper.writeValueAsString(held));
+        assertThat(json.get("resultStatus").asText()).isEqualTo("CONFIRM_REQUIRED");
+        assertThat(json.at("/serverAssessment/reviewTargets/0").asText()).isEqualTo("모델명/품번");
+        // 평가 저장소는 응답을 다시 읽는다. 출력 전용 resultStatus가 있어도, 이전 기록에 새 필드가 없어도 읽혀야 한다.
+        var strict = new ObjectMapper().enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        assertThat(strict.treeToValue(json, InferenceResponse.class).serverAssessment().reviewTargets()).containsExactly("모델명/품번");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) json.get("serverAssessment")).remove("reviewTargets");
+        assertThat(strict.treeToValue(json, InferenceResponse.class).serverAssessment().reviewTargets()).isEmpty();
+    }
+
+    @Test void compactKeepsRejectedProposalsForReview() {
+        var proposal = new MappingProposal(true, .50, List.of(new MappingProposal.Entry("1", "색상", "블랙", .50)), "낮은 신뢰도");
+        var rejected = infer(List.of("색상"), proposal).compact();
+        assertThat(rejected.resultStatus()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(rejected.aiAssessment().mappings()).hasSize(1);
     }
 
     @Test void keepsAutoApplyForOtherTargetsAndOmittedOptions() {
@@ -40,6 +63,8 @@ class AutoApplyPolicyTest {
         assertThat(applied.success()).isTrue();
         assertThat(applied.autoApplyCandidate()).isTrue();
         assertThat(applied.serverAssessment().decisionCode()).isEqualTo("ACCEPTED");
+        assertThat(applied.serverAssessment().reviewTargets()).isEmpty();
+        assertThat(applied.resultStatus()).isEqualTo("AUTO_APPLY");
     }
 
     @Test void rejectionStaysRejection() {

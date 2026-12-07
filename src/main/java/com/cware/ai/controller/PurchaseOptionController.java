@@ -16,11 +16,13 @@ public class PurchaseOptionController {
     }
     @PostMapping("/infer")
     public InferenceResponse infer(@Valid @RequestBody InferenceRequest request,
-            @RequestParam(name="testMode", defaultValue="false") boolean testMode) {
+            @RequestParam(name="testMode", defaultValue="false") boolean testMode,
+            @RequestParam(name="compact", defaultValue="false") boolean compact) {
         // @Valid로 필드 조건을 검사한 요청을 전달하며, 테스트 모드는 명시적으로 선택해야 한다.
         InferenceResponse response = service.infer(request, testMode);
         // 평가 기능이 켜진 환경에서만 운영 승인 결과 일부를 정답 확정용 표본으로 남긴다. 평가 화면의 재실행은 대상이 아니다.
+        // 표본은 compact 여부와 관계없이 전체 응답으로 저장한다.
         samples.ifAvailable(recorder -> recorder.offer(request, response));
-        return response;
+        return compact ? response.compact() : response;
     }
 }

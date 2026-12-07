@@ -91,7 +91,7 @@ public class PurchaseOptionInferenceService {
             return diagnose(new InferenceResponse(request.goodsId(), true, false, confidence, mappings, items,
                     proposal.reason(), List.of(), null, hash, properties.promptVersion(), source),
                     proposal, "ACCEPTED_REVIEW_POLICY", "서버 검증은 통과했지만 사람 확인 대상 구매옵션("
-                            + String.join(", ", held) + ")이 있어 자동 적용 후보에서 제외했습니다.");
+                            + String.join(", ", held) + ")이 있어 자동 적용 후보에서 제외했습니다.", held);
         return diagnose(new InferenceResponse(request.goodsId(), true, true, confidence, mappings, items,
                 proposal.reason(), List.of(), null, hash, properties.promptVersion(), source),
                 proposal, "ACCEPTED", "AI의 확실 판정, 신뢰도 기준 및 서버의 구조·대상별 근거 검증을 통과했습니다. 모든 원문 의미와 합산의 정확성을 보증하지는 않습니다.");
@@ -117,6 +117,11 @@ public class PurchaseOptionInferenceService {
 
     private InferenceResponse diagnose(InferenceResponse response, MappingProposal proposal,
             String decisionCode, String serverReason) {
+        return diagnose(response, proposal, decisionCode, serverReason, List.of());
+    }
+
+    private InferenceResponse diagnose(InferenceResponse response, MappingProposal proposal,
+            String decisionCode, String serverReason, List<String> reviewTargets) {
         // 승인 여부와 별개로 AI 원본 제안을 보존하고 서버가 판단한 사유를 별도로 제공한다.
         AiAssessment assessment = proposal == null ? null : new AiAssessment(proposal.certain(),
                 proposal.confidence(), proposal.mappings() == null ? null : proposal.mappings().stream()
@@ -126,7 +131,7 @@ public class PurchaseOptionInferenceService {
                             entry.serverNormalization())).toList(), proposal.reason(),
                 proposal.quantityEvidence());
         return response.withAssessments(assessment,
-                new ServerAssessment(decisionCode, serverReason, properties.confidenceThreshold()));
+                new ServerAssessment(decisionCode, serverReason, properties.confidenceThreshold(), reviewTargets));
     }
 
     private static List<OptionMapping> optionMappings(InferenceRequest request, MappingProposal proposal) {

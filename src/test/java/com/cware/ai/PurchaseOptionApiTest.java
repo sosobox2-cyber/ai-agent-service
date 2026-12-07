@@ -30,6 +30,7 @@ class PurchaseOptionApiTest {
                         .content(Files.readString(Path.of("examples/kitchen-towel-request.json"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.errorCode").value("TEST_MODE"))
+                .andExpect(jsonPath("$.resultStatus").value("TEST_MODE"))
                 .andExpect(jsonPath("$.validationErrors").isEmpty())
                 .andExpect(jsonPath("$.items[0].purchaseOptions['개당 수량']").value("140매"))
                 .andExpect(jsonPath("$.items[0].purchaseOptions['수량']").value("12개"))
@@ -81,7 +82,20 @@ class PurchaseOptionApiTest {
                 .andExpect(jsonPath("$.items[0].purchaseOptions.수량").value("10개"))
                 .andExpect(jsonPath("$.items[0].purchaseOptions.색상").value("없음"))
                 .andExpect(jsonPath("$.optionMappings.length()").value(1))
-                .andExpect(jsonPath("$.aiAssessment.mappings.length()").value(1));
+                .andExpect(jsonPath("$.aiAssessment.mappings.length()").value(1))
+                .andExpect(jsonPath("$.resultStatus").value("AUTO_APPLY"))
+                .andExpect(jsonPath("$.serverAssessment.reviewTargets").doesNotExist());
+        // compact=true는 승인 결과에서 optionMappings·최상위 reason과 같은 AI 제안만 비우고 판정은 바꾸지 않는다.
+        mvc.perform(post(URL).param("compact", "true").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultStatus").value("AUTO_APPLY"))
+                .andExpect(jsonPath("$.optionMappings.length()").value(1))
+                .andExpect(jsonPath("$.items[0].purchaseOptions.수량").value("10개"))
+                .andExpect(jsonPath("$.aiAssessment.certain").value(true))
+                .andExpect(jsonPath("$.aiAssessment.mappings").doesNotExist())
+                .andExpect(jsonPath("$.aiAssessment.reason").doesNotExist())
+                .andExpect(jsonPath("$.reason").value("수량만 추출했습니다."));
     }
     private static final String URL="/api/v1/coupang/purchase-options/infer";
     @Test void emptyOptionsDefaultToSingleProductInTestMode() throws Exception {
@@ -226,13 +240,19 @@ class PurchaseOptionApiTest {
                 .andExpect(jsonPath("$.items.length()").value(3))
                 .andExpect(jsonPath("$.items[0].purchaseOptions.색상").value("남색"))
                 .andExpect(jsonPath("$.items[0].purchaseOptions.사이즈").value("100"))
-                .andExpect(jsonPath("$.inputHash").isNotEmpty());
+                .andExpect(jsonPath("$.inputHash").isNotEmpty())
+                // 사이즈는 사람 확인 대상이므로 값은 승인돼도 확인 필요 상태와 대상 목록을 알려 준다.
+                .andExpect(jsonPath("$.autoApplyCandidate").value(false))
+                .andExpect(jsonPath("$.resultStatus").value("CONFIRM_REQUIRED"))
+                .andExpect(jsonPath("$.serverAssessment.decisionCode").value("ACCEPTED_REVIEW_POLICY"))
+                .andExpect(jsonPath("$.serverAssessment.reviewTargets[0]").value("사이즈"));
         verify(ai).infer(any());
     }
     @Test void malformedAndInvalidRequestsFailBeforeAi() throws Exception {
         for (String body:new String[]{"{","{}","{\"unexpected\":1}","null"}) {
             mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.resultStatus").value("ERROR"));
         }
         verifyNoInteractions(ai);
     }

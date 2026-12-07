@@ -427,7 +427,7 @@ Docker 이미지의 /app는 root가 만들고 실행자는 app 사용자이며 l
 
 - 자동 적용 결과(`autoApplyCandidate=true`)는 10%, 정책 보류 결과(`ACCEPTED_REVIEW_POLICY`)는 5%를 무작위로 저장합니다. 반려와 테스트 모드는 저장하지 않습니다.
 - 사례 ID는 `pYYYYMMDD-xxxxxxxx`(서울 날짜)입니다. 기본 보관 기한은 없습니다. `retention-days`를 양수로 설정하면, 그 일수가 지난 표본을 하루 한 번 표본을 저장할 때 함께 지웁니다.
-- 저장 내용은 요청 전체(goodsId, 상품명, 정보고시, 구성, 단품명)와 응답입니다. 개인정보는 없지만 상품 식별정보가 있으므로 평가 API 접근 제한을 유지합니다.
+- 저장 내용은 요청 전체(goodsId, 상품명, 정보고시, 구성, 단품명)와 응답입니다. 호출이 `compact=true`여도 표본에는 줄이기 전 전체 응답을 저장합니다. 개인정보는 없지만 상품 식별정보가 있으므로 평가 API 접근 제한을 유지합니다.
 - 기준값은 비어 있습니다. 평가 화면에서 정답을 확정하고 git-snapshot을 받으면 `node scripts/eval-metrics.cjs --snapshot <스냅샷.json>`으로 검토된 사례의 오승인율을 집계할 수 있습니다.
 - 저장에 실패해도 API 응답은 바뀌지 않고 `production_sample_failed` 경고 로그만 남습니다.
 - 설정 키와 기본값:

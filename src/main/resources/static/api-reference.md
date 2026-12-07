@@ -88,8 +88,9 @@ Rate Limit은 서버 인스턴스별 메모리 기준으로, 다중 서버/컨�
 | 이름 | 타입 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `testMode` | boolean | `false` | `true`이면 실제 AI를 호출하지 않고 모의 추출 |
+| `compact` | boolean | `false` | `true`이면 다른 필드와 내용이 같은 AI 제안을 null로 비워 응답을 줄임. 승인 판정과 최종 결과는 같음. 6절 참고 |
 
-연동 시 `true` 또는 `false`를 명시하세요. boolean으로 변환할 수 없는 값은 HTTP 400의 `INVALID_REQUEST`입니다. 본문에 `testMode`를 넣지 않습니다.
+연동 시 `testMode`는 `true` 또는 `false`를 명시하세요. boolean으로 변환할 수 없는 값은 HTTP 400의 `INVALID_REQUEST`입니다. 본문에 `testMode`를 넣지 않습니다.
 
 ### curl
 
@@ -106,7 +107,17 @@ curl --request POST 'http://127.0.0.1:8081/api/v1/coupang/purchase-options/infer
 
 ## 3. 연동 시 중요: 결과 처리 규칙
 
-**HTTP 200만으로 적용 가능한 결과라고 판단하면 안 됩니다.**
+**HTTP 200만으로 적용 가능한 결과라고 판단하면 안 됩니다.** 처리 분기는 `resultStatus` 하나로 할 수 있습니다.
+
+| `resultStatus` | 의미 | 호출 측 처리 |
+| --- | --- | --- |
+| `AUTO_APPLY` | 서버 승인, 자동 적용 후보 (`success=true`, `autoApplyCandidate=true`) | `items` 사용 |
+| `CONFIRM_REQUIRED` | 서버 승인, 사람 확인 대상 구매옵션 있음 (`decisionCode=ACCEPTED_REVIEW_POLICY`) | `items`를 검토 화면에 채워 보여 주고 사람이 확인 후 적용. 대상은 `serverAssessment.reviewTargets` |
+| `REVIEW_REQUIRED` | 보류·검증 실패. 최종 `items`가 비어 있음 | `aiAssessment`의 제안·사유를 참고해 사람이 입력 |
+| `TEST_MODE` | 모의 결과 | 적용 금지 |
+| `ERROR` | 요청 오류·인증·호출 제한·AI 호출 실패 등 예외 응답 (`inferenceSource=NONE`). HTTP 상태가 200이 아님 | `errorCode`로 원인 확인. 8절 참고 |
+
+`resultStatus`는 아래 기존 필드에서 서버가 계산한 값이며 판정 기준을 바꾸지 않습니다. 기존 필드로 분기하던 연동은 그대로 동작합니다.
 
 | 확인 사항 | 처리 규칙 |
 | --- | --- |
@@ -229,6 +240,7 @@ curl --request POST 'http://127.0.0.1:8081/api/v1/coupang/purchase-options/infer
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
 | `goodsId` | string 또는 null | 요청 상품 ID. 예외 처리 응답에서는 null |
+| `resultStatus` | string | 처리 상태. `AUTO_APPLY`, `CONFIRM_REQUIRED`, `REVIEW_REQUIRED`, `TEST_MODE`, `ERROR` (3절) |
 | `success` | boolean | 추론 결과의 최종 승인 여부. HTTP 요청 성공 여부와 다름 |
 | `autoApplyCandidate` | boolean | 후속 시스템의 적용 후보 여부. 실제 쿠팡 등록·수정은 수행하지 않음 |
 | `confidence` | number | 전체·유효한 개별 매핑 신뢰도의 최솟값. 유효한 전체 신뢰도가 없으면 0, 테스트·예외 응답은 0 |
@@ -288,8 +300,20 @@ AI가 매핑하지 않은 허용 구매옵션 중 기본단위 설정이 없는 
 | `serverAssessment.decisionCode` | string | `ACCEPTED`, `ACCEPTED_REVIEW_POLICY`(검증 통과·사람 확인 대상), `AI_UNCERTAIN`, `LOW_CONFIDENCE`, `RESULT_VALIDATION_FAILED`, `TEST_MODE` 또는 예외 오류 코드 |
 | `serverAssessment.reason` | string | 서버 승인·보류 사유 |
 | `serverAssessment.confidenceThreshold` | number | 서버의 최종 승인 신뢰도 기준 |
+| `serverAssessment.reviewTargets` | string[], 없을 수 있음 | `ACCEPTED_REVIEW_POLICY`일 때만 있음. 사람 확인이 필요한 허용 구매옵션명. AI가 해당 옵션 값을 생략했어도 허용 목록에 있으면 포함 |
 
 최종 AI 검증 실패 시 추론 어댑터가 `certain=false`와 검토 사유로 제안을 바꿀 수 있습니다. 따라서 `aiAssessment`는 AI 응답 원문 그대로라고 가정하면 안 됩니다. 파싱하지 못한 응답은 빈 제안 목록으로 나타날 수 있습니다. 낮은 신뢰도로 보류한 경우에는 `aiAssessment.certain=true`가 남아 있을 수도 있습니다.
+
+### compact=true 응답
+
+필드 구성은 같고, 다른 필드와 내용이 같은 값만 null로 비웁니다. 판정·`items`·`optionMappings`·`aiUsage`는 기본 응답과 같습니다.
+
+| 필드 | null이 되는 경우 | 같은 내용을 볼 곳 |
+| --- | --- | --- |
+| `aiAssessment.mappings` | `success=true`(`AUTO_APPLY`, `CONFIRM_REQUIRED`) | `optionMappings` |
+| `aiAssessment.reason` | 최상위 `reason`과 같을 때 | `reason` |
+
+반려(`REVIEW_REQUIRED`)의 제안 매핑, `quantityEvidence`, `certain`, `confidence`는 검토 자료이므로 그대로 둡니다. 검토 화면처럼 AI 제안 원본이 필요한 호출은 기본값(`false`)을 쓰세요.
 
 ### calculation
 
@@ -407,7 +431,7 @@ API 호출 중 예외가 발생하면 응답은 `aiUsage=[]`입니다. 첫 번�
   "validationErrors": [],
   "errorCode": null,
   "inputHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "promptVersion": "coupang-option-v34",
+  "promptVersion": "coupang-option-v45",
   "inferenceSource": "AI",
   "aiAssessment": {
     "certain": true,
@@ -454,9 +478,31 @@ API 호출 중 예외가 발생하면 응답은 `aiUsage=[]`입니다. 첫 번�
       "finalPromptMode": "LIGHT",
       "retryCount": 0,
       "retryReasons": [],
-      "status": "SUCCESS"
+      "status": "SUCCESS",
+      "elapsedMs": 1850
     }
-  ]
+  ],
+  "resultStatus": "AUTO_APPLY"
+}
+```
+
+### 사람 확인 대상인 경우 — 주요 필드 발췌
+
+허용 구매옵션에 `사이즈`가 있어 값은 승인됐지만 자동 적용 후보에서 빠진 경우입니다. `items`와 `optionMappings`는 승인 형태와 같이 채워집니다.
+
+```json
+{
+  "success": true,
+  "autoApplyCandidate": false,
+  "errorCode": null,
+  "items": [{"optionId": "1", "purchaseOptions": {"색상": "블랙", "사이즈": "90"}}],
+  "serverAssessment": {
+    "decisionCode": "ACCEPTED_REVIEW_POLICY",
+    "reason": "서버 검증은 통과했지만 사람 확인 대상 구매옵션(사이즈)이 있어 자동 적용 후보에서 제외했습니다.",
+    "confidenceThreshold": 0.8,
+    "reviewTargets": ["사이즈"]
+  },
+  "resultStatus": "CONFIRM_REQUIRED"
 }
 ```
 
@@ -526,7 +572,8 @@ API 호출 중 예외가 발생하면 응답은 `aiUsage=[]`입니다. 첫 번�
     "decisionCode": "AI_UNCERTAIN",
     "reason": "AI가 certain=false로 판단하여 서버가 적용을 보류했습니다.",
     "confidenceThreshold": 0.8
-  }
+  },
+  "resultStatus": "REVIEW_REQUIRED"
 }
 ```
 
@@ -553,7 +600,8 @@ API 호출 중 예외가 발생하면 응답은 `aiUsage=[]`입니다. 첫 번�
       "MISSING_OPTION_MAPPING",
       "INVALID_RESPONSE"
     ],
-    "status": "VALIDATION_ERROR"
+    "status": "VALIDATION_ERROR",
+    "elapsedMs": 2100
   },
   {
     "model": "gpt-4.1-mini",
@@ -572,7 +620,8 @@ API 호출 중 예외가 발생하면 응답은 `aiUsage=[]`입니다. 첫 번�
       "MISSING_OPTION_MAPPING",
       "INVALID_RESPONSE"
     ],
-    "status": "SUCCESS"
+    "status": "SUCCESS",
+    "elapsedMs": 6400
   }
 ]
 ```
@@ -611,10 +660,11 @@ AI가 돌려준 JSON을 파싱하지 못하거나 응답이 완료되지 않았�
   "reason": "입력 데이터를 확인하세요.",
   "validationErrors": ["optionId는 중복될 수 없습니다."],
   "errorCode": "INVALID_REQUEST", "inputHash": null,
-  "promptVersion": "coupang-option-v34", "inferenceSource": "NONE",
+  "promptVersion": "coupang-option-v45", "inferenceSource": "NONE",
   "aiAssessment": null,
   "serverAssessment": {"decisionCode": "INVALID_REQUEST", "reason": "입력 데이터를 확인하세요.", "confidenceThreshold": 0.8},
-  "aiUsage": []
+  "aiUsage": [],
+  "resultStatus": "ERROR"
 }
 ```
 
@@ -652,20 +702,25 @@ async function inferPurchaseOptions(product, testMode = true) {
   if (!response.ok) {
     throw new Error(`${result.errorCode ?? 'HTTP_ERROR'}: ${result.reason ?? response.status}`);
   }
-  if (result.inferenceSource === 'TEST' || result.errorCode === 'TEST_MODE') {
-    return {kind: 'TEST', previewItems: result.items ?? [], result};
+  switch (result.resultStatus) {
+    case 'AUTO_APPLY':
+      // 필요하면 후속 시스템의 필수 구매옵션도 여기서 확인합니다.
+      return {kind: 'APPLY_CANDIDATE', items: result.items, result};
+    case 'CONFIRM_REQUIRED':
+      // 값은 승인됐지만 사람이 확인한 뒤 적용합니다.
+      return {kind: 'CONFIRM', items: result.items,
+              targets: result.serverAssessment?.reviewTargets ?? [], result};
+    case 'TEST_MODE':
+      return {kind: 'TEST', previewItems: result.items ?? [], result};
+    default:
+      // REVIEW_REQUIRED: 제안 매핑을 적용하지 않습니다.
+      return {
+        kind: 'REVIEW',
+        reason: result.serverAssessment?.reason ?? result.reason,
+        errors: result.validationErrors ?? [],
+        result
+      };
   }
-  if (result.success === true && result.autoApplyCandidate === true) {
-    // 필요하면 후속 시스템의 필수 구매옵션도 여기서 확인합니다.
-    return {kind: 'APPLY_CANDIDATE', items: result.items, result};
-  }
-  // REVIEW_REQUIRED / RESULT_VALIDATION_FAILED: 제안 매핑을 적용하지 않습니다.
-  return {
-    kind: 'REVIEW',
-    reason: result.serverAssessment?.reason ?? result.reason,
-    errors: result.validationErrors ?? [],
-    result
-  };
 }
 ```
 

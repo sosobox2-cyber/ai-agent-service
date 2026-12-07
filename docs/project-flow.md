@@ -76,6 +76,7 @@ SK스토아 상품정보고시는 필수 필드 `productNoticeText`라는 긴 �
 | 응답 필드 | 의미 |
 |---|---|
 | `goodsId` | 처리한 상품 코드. 요청 처리 전 예외 응답에서는 null일 수 있음 |
+| `resultStatus` | 호출자 분기용 처리 상태. `AUTO_APPLY`, `CONFIRM_REQUIRED`, `REVIEW_REQUIRED`, `TEST_MODE`, `ERROR`. 아래 기존 필드에서 계산하는 출력 전용 값 |
 | `success` | 실제 AI 추론 결과가 성공 기준을 통과했는지 여부 |
 | `autoApplyCandidate` | 호출 측에서 자동 적용을 고려할 수 있는 후보인지 여부 |
 | `confidence` | 전체 및 개별 매핑 신뢰도의 최솟값, 0~1 |
@@ -85,10 +86,12 @@ SK스토아 상품정보고시는 필수 필드 `productNoticeText`라는 긴 �
 | `validationErrors` | 누락·중복·허용 범위 위반 등 검증 오류 목록 |
 | `errorCode` | 오류 / 검토 / 테스트 코드, 성공 시 null |
 | `inputHash` | 입력 식별용 SHA-256 해시, 정상 처리 경로에서 64자리 16진수 |
-| `promptVersion` | 프롬프트 버전 표식, 현재 `coupang-option-v12` |
+| `promptVersion` | 프롬프트 버전 표식, 현재 `coupang-option-v45` |
 | `inferenceSource` | 실제 추론 `AI`, 모의 추론 `TEST`, 예외 응답 `NONE` |
 
 실제 AI 결과는 `certain=true`, 최종 신뢰도 `0.80` 이상, 제안 검증 및 단품 결과 검증 통과 조건을 모두 만족해야 성공합니다. 호출 측에서는 HTTP 200 여부만 확인하지 않고 `success`와 `autoApplyCandidate`가 모두 `true`인지 확인해야 합니다.
+
+`resultStatus`는 같은 판단을 값 하나로 알려 줍니다. `inferenceSource=NONE`이면 `ERROR`, `TEST`이면 `TEST_MODE`, `success=true`이면 `autoApplyCandidate`에 따라 `AUTO_APPLY` 또는 `CONFIRM_REQUIRED`, 나머지는 `REVIEW_REQUIRED`입니다(`InferenceResponse.resultStatus()`). 승인 기준을 바꾸지 않으므로 기존 필드로 분기하는 연동도 그대로 동작합니다. `CONFIRM_REQUIRED`는 검증을 통과했지만 `app.inference.review-only-targets` 대상 구매옵션이 허용된 경우(`ACCEPTED_REVIEW_POLICY`)입니다.
 
 값의 의미와 수량·근거의 타당성은 AI가 판단합니다. 서버는 값의 원문 포함 여부를 검사하지 않습니다. 단품 매핑 누락, 허용 이름 위반, 서로 다른 단품의 동일한 최종 구매옵션 조합은 검증 실패입니다. 실패 응답의 매핑·단품 결과 목록은 비워 반환합니다.
 
@@ -312,9 +315,13 @@ purchase-option:
 
 응답의 `aiAssessment`에는 최종 제안의 `certain`, 전체 `confidence`, `reason`, `mappings`(값·개별 신뢰도·근거·calculation)가 들어갑니다. 검증 실패 시 서버가 `certain=false`로 바꾸고 `reason`에 검토 사유를 추가하므로 AI 원문과 항상 같지는 않습니다. 반려된 제안 매핑도 검토용으로 보존하며 서버가 거부한 값은 `optionMappings`와 `items`에 넣지 않습니다. 최종 응답을 파싱할 수 없으면 빈 매핑 목록·confidence=0·검토 사유를 반환합니다. 테스트 모드와 통신 예외 응답에서는 `aiAssessment=null`입니다. 원래 AI의 certain·confidence와 검증 오류는 호출별 JSONL에서 확인할 수 있습니다.
 
-`serverAssessment`는 서버의 `decisionCode`, 판정 `reason`, 실제 `confidenceThreshold`를 제공합니다. `ACCEPTED`는 승인, `LOW_CONFIDENCE`는 전체·개별 매핑 중 최저 신뢰도 미달, `AI_UNCERTAIN`은 AI의 `certain=false`, `RESULT_VALIDATION_FAILED`는 서버 검증 실패, `TEST_MODE`는 모의 결과입니다. 요청·통신 오류는 해당 오류 코드를 사용합니다. 자세한 검증 오류는 기존 `validationErrors`에 있습니다. 여러 조건이 실패할 수 있으므로 AI 불확실 판정과 검증 오류를 함께 확인해야 합니다.
+`serverAssessment`는 서버의 `decisionCode`, 판정 `reason`, 실제 `confidenceThreshold`를 제공합니다. `ACCEPTED`는 승인, `ACCEPTED_REVIEW_POLICY`는 검증은 통과했지만 사람 확인 대상 구매옵션이 있어 `autoApplyCandidate=false`인 승인, `LOW_CONFIDENCE`는 전체·개별 매핑 중 최저 신뢰도 미달, `AI_UNCERTAIN`은 AI의 `certain=false`, `RESULT_VALIDATION_FAILED`는 서버 검증 실패, `TEST_MODE`는 모의 결과입니다. 요청·통신 오류는 해당 오류 코드를 사용합니다. 자세한 검증 오류는 기존 `validationErrors`에 있습니다. 여러 조건이 실패할 수 있으므로 AI 불확실 판정과 검증 오류를 함께 확인해야 합니다. `ACCEPTED_REVIEW_POLICY`일 때만 `serverAssessment.reviewTargets`에 사람 확인 대상 허용 구매옵션명이 들어가며, 그 밖의 판정에서는 응답에서 생략합니다(`@JsonInclude(NON_EMPTY)`).
 
-기존 `reason`과 `errorCode`는 호환성을 위해 유지합니다. 테스트 페이지는 **서버 판정**과 **AI 판단 · 서버 승인 전 제안**을 따로 표시하며, 자동 적용 판단은 계속 `success`와 `autoApplyCandidate`를 사용합니다.
+기존 `reason`과 `errorCode`는 호환성을 위해 유지합니다. 테스트 페이지는 **서버 판정**과 **AI 판단 · 서버 승인 전 제안**을 따로 표시하며, 자동 적용 판단은 계속 `success`와 `autoApplyCandidate`를 사용합니다. 테스트 페이지는 아직 `resultStatus`를 표시하지 않습니다.
+
+### compact 응답
+
+`?compact=true`이면 컨트롤러가 `InferenceResponse.compact()`로 다른 필드와 내용이 같은 AI 제안만 null로 비웁니다. 승인(`success=true`)이면 `aiAssessment.mappings`(=`optionMappings`)를, 최상위 `reason`과 같으면 `aiAssessment.reason`을 비웁니다. 반려 제안·`quantityEvidence`·판정·`items`는 그대로입니다. 운영 표본 기록은 compact 처리 전에 하므로 항상 전체 응답으로 저장됩니다. 평가 저장소가 이전 기록을 다시 읽을 때 `resultStatus`는 무시하고(`@JsonIgnoreProperties(allowGetters=true)`), `reviewTargets`가 없으면 빈 목록으로 읽습니다.
 
 ## 6. ResultValidator.java 상세 설명
 

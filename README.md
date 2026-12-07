@@ -168,7 +168,7 @@ Vercel은 로컬 `.env`나 `compose.yaml`을 실행 환경 설정으로 사용�
 
 `productNoticeText`는 필수 입력이며 최대 20,000자입니다. SK스토아의 정보고시 항목명과 값을 공백이나 줄바꿈으로 이어 붙이면 됩니다. 웹 테스트 화면의 **SK스토아 상품정보고시** 입력란에 그대로 붙여 넣을 수 있으며, 쿠팡 정보고시 항목 목록은 필요하지 않습니다. 정보고시가 누락되거나 null, 빈 문자열 또는 공백뿐이면 HTTP 400의 `INVALID_REQUEST`로 반환합니다. 일반 색상·사이즈는 정보고시에만 있는 값으로 단품 옵션을 채우지 않으며, 충돌하거나 모호한 경우 검토가 필요한 결과로 처리합니다. 테스트 모드는 기본 옵션 패턴과 단일상품의 명시된 수량 패턴만 모의 추출합니다. 실제 AI의 의미 판단은 테스트 모드를 끈 상태에서 확인하세요.
 
-키 없이 API를 시험할 때는 `POST /api/v1/coupang/purchase-options/infer?testMode=true`를 사용하세요. 실제 AI 추론은 `OPENAI_API_KEY`가 필요합니다. 응답이 HTTP 200이어도 `success=false`이면 검토가 필요하며, 자동 적용 후보는 `success`와 `autoApplyCandidate`가 모두 `true`인 경우뿐입니다. 이 서비스는 상품이나 DB를 직접 수정하지 않습니다.
+키 없이 API를 시험할 때는 `POST /api/v1/coupang/purchase-options/infer?testMode=true`를 사용하세요. 실제 AI 추론은 `OPENAI_API_KEY`가 필요합니다. 응답이 HTTP 200이어도 `success=false`이면 검토가 필요하며, 자동 적용 후보는 `success`와 `autoApplyCandidate`가 모두 `true`인 경우뿐입니다. 같은 판단은 응답의 `resultStatus`(`AUTO_APPLY`, `CONFIRM_REQUIRED`, `REVIEW_REQUIRED`, `TEST_MODE`, `ERROR`) 하나로도 분기할 수 있습니다([API 명세](src/main/resources/static/api-reference.md) 3절). 이 서비스는 상품이나 DB를 직접 수정하지 않습니다.
 
 ### 구매옵션별 단위 선택
 
