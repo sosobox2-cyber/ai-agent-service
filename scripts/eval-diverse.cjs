@@ -13,10 +13,11 @@ const MODEL = /^(gpt-4\.1-mini|gpt-4\.1-mini-2025-04-14)$/;
 // 입력 65,536 tokens/회 + 출력 4,096 tokens/회를 비캐시 단가로 계산하면 $0.065536.
 const RESERVE_USD = 0.08;
 // 2026-10-29 원장(logs/diverse-eval-20261028)은 누적 상한 $3로 끝났다(사용 $2.69).
-// 2026-12-07 사용자가 새 원장 폴더의 상한을 $1.4로 승인했다. 새 계획은 $1.4를 쓴다.
-// 예전 계획 파일의 상한($0.95, $1.45, $2, $3)도 유지한다. 실제 차단은 계획에 적힌 상한과 그 폴더의 원장으로 한다.
-const BUDGET_USD = 1.4;
-const KNOWN_BUDGETS = [0.95, 1.45, 2.0, 3.0, BUDGET_USD];
+// 2026-12-07 사용자가 새 원장 폴더(logs/eval-20261207)의 상한을 $1.4로 승인했고, 같은 날 $5 추가 결제로 누적 $6.4가 됐다.
+// 새 계획은 $6.4를 쓴다. 예전 계획 파일의 상한($0.95, $1.45, $2, $3, $1.4)도 유지한다.
+// 실제 차단은 계획에 적힌 상한과 그 폴더의 원장으로 한다.
+const BUDGET_USD = 6.4;
+const KNOWN_BUDGETS = [0.95, 1.45, 2.0, 3.0, 1.4, BUDGET_USD];
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const readLines = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(JSON.parse) : [];
@@ -127,7 +128,7 @@ function accounting(events) {
 async function execute({ dir, plan, maxNew = 1, fetcher = fetch, pause = delay }) {
   const base = new URL(plan.baseUrl);
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/') throw Error('HTTPS origin이 필요합니다.');
-  if (!['coupang-option-v27', 'coupang-option-v28', 'coupang-option-v29', 'coupang-option-v30', 'coupang-option-v31', 'coupang-option-v32', 'coupang-option-v33', 'coupang-option-v34', 'coupang-option-v35', 'coupang-option-v36', 'coupang-option-v37', 'coupang-option-v38', 'coupang-option-v39', 'coupang-option-v40', 'coupang-option-v41', 'coupang-option-v42', 'coupang-option-v43', 'coupang-option-v44', 'coupang-option-v45'].includes(plan.promptVersion) || plan.reserveUsd !== RESERVE_USD || !KNOWN_BUDGETS.includes(plan.budgetUsd)) throw Error('검증된 실행 설정과 다릅니다.');
+  if (!['coupang-option-v27', 'coupang-option-v28', 'coupang-option-v29', 'coupang-option-v30', 'coupang-option-v31', 'coupang-option-v32', 'coupang-option-v33', 'coupang-option-v34', 'coupang-option-v35', 'coupang-option-v36', 'coupang-option-v37', 'coupang-option-v38', 'coupang-option-v39', 'coupang-option-v40', 'coupang-option-v41', 'coupang-option-v42', 'coupang-option-v43', 'coupang-option-v44', 'coupang-option-v45', 'coupang-option-v46'].includes(plan.promptVersion) || plan.reserveUsd !== RESERVE_USD || !KNOWN_BUDGETS.includes(plan.budgetUsd)) throw Error('검증된 실행 설정과 다릅니다.');
   const ledger = path.join(dir, 'ledger.jsonl'), lock = path.join(dir, 'running.lock');
   const lockFd = fs.openSync(lock, 'wx');
   const append = e => fs.appendFileSync(ledger, JSON.stringify(e) + '\n', { flush: true });

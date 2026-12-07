@@ -56,7 +56,7 @@ test('v28도 이전 비용 원장을 이어 쓰며 미검증 버전은 호출하
     return { ok: true, status: 200, json: async () => run };
   } });
   assert.ok(Math.abs(state.spent - 0.3309184) < 1e-10);
-  x.plan.promptVersion = 'coupang-option-v46';
+  x.plan.promptVersion = 'coupang-option-v47';
   await assert.rejects(execute({ ...x, fetcher: async () => assert.fail('must not call') }), /검증된 실행 설정/);
 });
 test('2달러 상한 계획도 누적 원장을 이어 쓰며 2달러를 넘기지 않는다', async t => {
@@ -98,6 +98,22 @@ test('2026-12-07 새 원장의 1.4달러 상한은 예약금을 포함해 다음
     return { ok: true, status: 200, json: async () => run };
   } });
   assert.equal(posts, 1);
+});
+test('2026-12-07 추가 결제 후 6.4달러 상한은 v46 계획에서 기존 원장을 포함해 다음 요청을 차단한다', async t => {
+  const x = setup(t); x.plan.promptVersion = 'coupang-option-v46'; x.plan.budgetUsd = 6.4;
+  fs.writeFileSync(path.join(x.dir, 'ledger.jsonl'), JSON.stringify({ id: 'prior', event: 'completed', costUsd: 6.33 }) + '\n');
+  await execute({ ...x, fetcher: async () => assert.fail('must not call') });
+  fs.writeFileSync(path.join(x.dir, 'ledger.jsonl'), JSON.stringify({ id: 'prior', event: 'completed', costUsd: 6.31 }) + '\n');
+  let posts = 0;
+  await execute({ ...x, pause: async () => {}, fetcher: async (url, init) => {
+    if (init.method !== 'POST') return { ok: true, json: async () => ({ testCase: x.c }) };
+    posts++;
+    const run = runResult(); run.response.promptVersion = 'coupang-option-v46';
+    return { ok: true, status: 200, json: async () => run };
+  } });
+  assert.equal(posts, 1);
+  x.plan.budgetUsd = 6.0;
+  await assert.rejects(execute({ ...x, fetcher: async () => assert.fail('must not call') }), /검증된 실행 설정/);
 });
 test('v29의 늘어난 예산도 기존 비용을 포함하며 1.45달러에서 중단한다', async t => {
   const x = setup(t); x.plan.promptVersion = 'coupang-option-v29'; x.plan.budgetUsd = 1.45;
