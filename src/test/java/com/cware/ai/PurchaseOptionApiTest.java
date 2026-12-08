@@ -313,7 +313,11 @@ class PurchaseOptionApiTest {
                 .andExpect(jsonPath("$.aiAssessment.mappings[0].value").value("50.0 ML"))
                 .andExpect(jsonPath("$.optionMappings[0].value").value("50.0 ML"))
                 .andExpect(jsonPath("$.optionMappings[0].calculation.operation").value("DIRECT"))
-                .andExpect(jsonPath("$.serverAssessment.decisionCode").value("ACCEPTED"));
+                // 상품명에 7개가 있어 서버 1개 정책 대상이 아니고, 허용된 수량을 AI가 생략했다(items에는 "없음").
+                // 생략 확인 대상이므로 값은 보존하되 자동 적용하지 않는다(2026-12-08 결정).
+                .andExpect(jsonPath("$.autoApplyCandidate").value(false))
+                .andExpect(jsonPath("$.serverAssessment.decisionCode").value("ACCEPTED_REVIEW_POLICY"))
+                .andExpect(jsonPath("$.serverAssessment.reviewTargets[0]").value("수량"));
     }
     @Test void acceptsNoticeAndKeepsItsTextIntact() throws Exception {
         when(ai.infer(any())).thenReturn(Fixtures.proposal());

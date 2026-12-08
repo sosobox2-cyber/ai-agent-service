@@ -101,6 +101,10 @@ final class Fixtures {
         return properties(java.util.List.of());
     }
     static InferenceProperties properties(java.util.List<String> reviewOnlyTargets) {
-        return new InferenceProperties(.80,"coupang-option-v6",Duration.ofSeconds(5),Duration.ofSeconds(30), reviewOnlyTargets);
+        return properties(reviewOnlyTargets, java.util.List.of());
+    }
+    static InferenceProperties properties(java.util.List<String> reviewOnlyTargets, java.util.List<String> omissionReviewTargets) {
+        return new InferenceProperties(.80,"coupang-option-v6",Duration.ofSeconds(5),Duration.ofSeconds(30),
+                reviewOnlyTargets, omissionReviewTargets);
     }
 }

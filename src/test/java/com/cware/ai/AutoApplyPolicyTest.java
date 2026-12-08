@@ -12,12 +12,26 @@ import static org.assertj.core.api.Assertions.*;
 /** 오답률이 높은 구매옵션이 허용된 상품은 검증을 통과해도 자동 적용 후보에서 뺀다(2026-10-29 결정). */
 class AutoApplyPolicyTest {
     private static final List<String> HELD = List.of("사이즈", "모델명/품번", "개당 캡슐/정", "침구류사이즈");
+    // 생략된 채 승인된 행이 확정값 평가에서 모두 오답이었던 대상(2026-12-08 결정). 운영 기본값과 같다.
+    private static final List<String> OMISSION = List.of("수량", "패션의류/잡화 사이즈", "여성위생용품 사이즈");
 
     private InferenceResponse infer(List<String> allowed, MappingProposal proposal) {
-        var request = new InferenceRequest("policy", "평가 상품", null, allowed,
-                List.of(new SourceOption("1", "단일상품")), "검증용 상품 정보", List.of());
+        return infer(allowed, proposal, List.of(new SourceOption("1", "단일상품")));
+    }
+
+    private InferenceResponse infer(List<String> allowed, MappingProposal proposal, List<SourceOption> options) {
+        var request = new InferenceRequest("policy", "평가 상품", null, allowed, options, "검증용 상품 정보", List.of());
         return new PurchaseOptionInferenceService(new RequestValidator(), ignored -> proposal, new ResultValidator(),
-                new InputHashService(new ObjectMapper()), Fixtures.properties(HELD)).infer(request);
+                new InputHashService(new ObjectMapper()), Fixtures.properties(HELD, OMISSION)).infer(request);
+    }
+
+    @Test void defaultsMatchDecidedTargets() {
+        // 설정 파일에 값이 없을 때 쓰는 기본 목록이 결정한 목록과 같아야 한다.
+        var defaults = org.springframework.boot.context.properties.bind.DefaultValue.class;
+        // @DefaultValue는 레코드 생성자 매개변수에 붙는다. 마지막 매개변수가 omissionReviewTargets다.
+        var params = com.cware.ai.config.InferenceProperties.class.getDeclaredConstructors()[0].getParameters();
+        assertThat(params[params.length - 1].getAnnotation(defaults).value()).containsExactlyElementsOf(OMISSION);
+        assertThat(params[params.length - 2].getAnnotation(defaults).value()).containsExactlyElementsOf(HELD);
     }
 
     @Test void holdsValidatedResultWhenReviewOnlyTargetIsAllowed() {
@@ -58,13 +72,67 @@ class AutoApplyPolicyTest {
 
     @Test void keepsAutoApplyForOtherTargetsAndOmittedOptions() {
         var proposal = new MappingProposal(true, .95, List.of(new MappingProposal.Entry("1", "색상", "블랙", .95)), "색상만 판단");
-        // 위험 대상이 없는 상품은 허용 옵션(패션의류/잡화 사이즈)을 생략해도 기존처럼 자동 적용 후보다.
-        var applied = infer(List.of("색상", "패션의류/잡화 사이즈"), proposal);
+        // 위험 대상이 없는 상품은 생략 보류 대상이 아닌 허용 옵션(신발사이즈)을 생략해도 기존처럼 자동 적용 후보다.
+        var applied = infer(List.of("색상", "신발사이즈"), proposal);
         assertThat(applied.success()).isTrue();
         assertThat(applied.autoApplyCandidate()).isTrue();
         assertThat(applied.serverAssessment().decisionCode()).isEqualTo("ACCEPTED");
         assertThat(applied.serverAssessment().reviewTargets()).isEmpty();
         assertThat(applied.resultStatus()).isEqualTo("AUTO_APPLY");
+        // 반대로 색상을 생략하고 사이즈를 낸 상품도 자동 적용 후보다(색상 생략은 대부분 정답이었다).
+        var sizeOnly = new MappingProposal(true, .95, List.of(new MappingProposal.Entry("1", "패션의류/잡화 사이즈", "95", .95)), "사이즈만 판단");
+        assertThat(infer(List.of("색상", "패션의류/잡화 사이즈"), sizeOnly).autoApplyCandidate()).isTrue();
+    }
+
+    @Test void holdsWhenOmissionReviewTargetIsMissing() {
+        var proposal = new MappingProposal(true, .95, List.of(new MappingProposal.Entry("1", "색상", "블랙", .95)), "색상만 판단");
+        // 패션의류/잡화 사이즈가 허용됐는데 AI가 생략했다. 검증은 통과하지만 사람 확인 후 적용한다.
+        var held = infer(List.of("색상", "패션의류/잡화 사이즈"), proposal);
+        assertThat(held.success()).isTrue();
+        assertThat(held.autoApplyCandidate()).isFalse();
+        assertThat(held.serverAssessment().decisionCode()).isEqualTo("ACCEPTED_REVIEW_POLICY");
+        assertThat(held.serverAssessment().reason()).contains("생략된 구매옵션(패션의류/잡화 사이즈)");
+        assertThat(held.serverAssessment().reviewTargets()).containsExactly("패션의류/잡화 사이즈");
+        assertThat(held.resultStatus()).isEqualTo("CONFIRM_REQUIRED");
+        assertThat(held.optionMappings()).extracting(OptionMapping::value).containsExactly("블랙");
+    }
+
+    @Test void quantityFilledByImplicitSinglePolicyIsNotOmission() {
+        // 단일상품이고 원문에 판매 개수가 없으면 서버가 수량=1개를 채운다. 이 수량은 생략이 아니므로 자동 적용 후보다.
+        var proposal = new MappingProposal(true, .95, List.of(new MappingProposal.Entry("1", "색상", "블랙", .95)), "색상만 판단");
+        var applied = infer(List.of("색상", "수량"), proposal);
+        assertThat(applied.optionMappings()).extracting(OptionMapping::targetPurchaseOptionName).contains("수량");
+        assertThat(applied.success()).isTrue();
+        assertThat(applied.autoApplyCandidate()).isTrue();
+    }
+
+    @Test void holdsWhenQuantityIsOmittedWithoutServerPolicy() {
+        // 단일상품이 아니어서 서버 1개 정책이 적용되지 않는 상품이 수량 없이 승인되면 사람 확인 후 적용한다.
+        // AI는 모든 출처를 검토했지만 수량 사실을 찾지 못했다며 수량을 생략했다. 구조 검증은 통과한다.
+        var reviews = List.of("goodsName", "productNoticeText", "optionName1").stream()
+                .map(s -> new QuantityEvidence.SourceReview("1", s, QuantityEvidence.Status.NO_RELEVANT_FACT)).toList();
+        var proposal = new MappingProposal(true, .95, List.of(new MappingProposal.Entry("1", "색상", "블랙", .95)), "색상만 판단",
+                new QuantityEvidence(List.of(), null, reviews));
+        var held = infer(List.of("색상", "수량"), proposal, List.of(new SourceOption("1", "블랙")));
+        assertThat(held.validationErrors()).isEmpty();
+        assertThat(held.success()).isTrue();
+        assertThat(held.autoApplyCandidate()).isFalse();
+        assertThat(held.serverAssessment().reviewTargets()).containsExactly("수량");
+    }
+
+    @Test void holdsWhenAnyOptionMissesTheTargetAndCombinesWithReviewOnlyTargets() {
+        // 단품 둘 중 하나만 사이즈가 있으면 생략이다. 모델명/품번(사람 확인 대상)과 함께 이유를 모두 남긴다.
+        var proposal = new MappingProposal(true, .95, List.of(
+                new MappingProposal.Entry("1", "패션의류/잡화 사이즈", "90", .95),
+                new MappingProposal.Entry("2", "패션의류/잡화 사이즈", "95", .95)), "둘 다 사이즈");
+        var options = List.of(new SourceOption("1", "90"), new SourceOption("2", "95"));
+        assertThat(infer(List.of("패션의류/잡화 사이즈"), proposal, options).autoApplyCandidate()).isTrue();
+        var partial = new MappingProposal(true, .95, List.of(new MappingProposal.Entry("1", "패션의류/잡화 사이즈", "90", .95),
+                new MappingProposal.Entry("2", "색상", "블랙", .95)), "한 단품만 사이즈");
+        var held = infer(List.of("패션의류/잡화 사이즈", "색상", "모델명/품번"), partial, options);
+        assertThat(held.autoApplyCandidate()).isFalse();
+        assertThat(held.serverAssessment().reviewTargets()).containsExactly("모델명/품번", "패션의류/잡화 사이즈");
+        assertThat(held.serverAssessment().reason()).contains("사람 확인 대상 구매옵션(모델명/품번)", "생략된 구매옵션(패션의류/잡화 사이즈)");
     }
 
     @Test void rejectionStaysRejection() {

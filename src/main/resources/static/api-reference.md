@@ -130,7 +130,7 @@ curl --request POST 'http://127.0.0.1:8081/api/v1/coupang/purchase-options/infer
 | `RESULT_VALIDATION_FAILED` | 결과 검증 실패. HTTP 200이어도 최종 목록은 비어 있으므로 검토 |
 | `TEST_MODE` | 모의 결과가 있어도 실제 적용 대상으로 사용하지 않음 |
 
-검증을 통과하면 `success=true`입니다. 다만 사람 확인 대상 구매옵션(기본: `사이즈`, `모델명/품번`, `개당 캡슐/정`, `침구류사이즈`, 설정 `app.inference.review-only-targets`)이 허용된 상품은 `autoApplyCandidate=false`, `serverAssessment.decisionCode=ACCEPTED_REVIEW_POLICY`로 반환합니다. 이때도 `optionMappings`와 `items`는 채워져 있어 검토 화면에 AI 값을 그대로 보여 줄 수 있습니다. 그 외 반려는 두 플래그가 모두 false입니다. `autoApplyCandidate=true`는 후속 시스템의 적용 후보라는 뜻이며 **이 API가 쿠팡 상품을 등록하거나 수정했다는 뜻이 아닙니다.**
+검증을 통과하면 `success=true`입니다. 다만 사람 확인 대상 구매옵션(기본: `사이즈`, `모델명/품번`, `개당 캡슐/정`, `침구류사이즈`, 설정 `app.inference.review-only-targets`)이 허용된 상품은 `autoApplyCandidate=false`, `serverAssessment.decisionCode=ACCEPTED_REVIEW_POLICY`로 반환합니다. 생략 확인 대상(기본: `수량`, `패션의류/잡화 사이즈`, `여성위생용품 사이즈`, 설정 `app.inference.omission-review-targets`)이 허용됐는데 값이 빠진 단품이 있어도 같은 판정입니다. 서버가 단일상품 수량=1개를 채운 경우는 생략이 아닙니다. 이때도 `optionMappings`와 `items`는 채워져 있어 검토 화면에 AI 값을 그대로 보여 줄 수 있습니다. 그 외 반려는 두 플래그가 모두 false입니다. `autoApplyCandidate=true`는 후속 시스템의 적용 후보라는 뜻이며 **이 API가 쿠팡 상품을 등록하거나 수정했다는 뜻이 아닙니다.**
 
 허용 목록은 사용할 수 있는 구매옵션의 범위입니다. 서버는 단품마다 최소 하나의 AI 매핑을 요구합니다. 최종 `items.purchaseOptions`에서는 AI가 매핑하지 않은 항목 중 기본단위 설정이 없는 항목을 `"없음"`으로 채우며, 기본단위가 설정된 누락 항목은 생략합니다. 후속 시스템이 반드시 요구하는 구매옵션은 실제 값이 추출되었는지 호출자가 추가로 확인하세요.
 
@@ -300,7 +300,7 @@ AI가 매핑하지 않은 허용 구매옵션 중 기본단위 설정이 없는 
 | `serverAssessment.decisionCode` | string | `ACCEPTED`, `ACCEPTED_REVIEW_POLICY`(검증 통과·사람 확인 대상), `AI_UNCERTAIN`, `LOW_CONFIDENCE`, `RESULT_VALIDATION_FAILED`, `TEST_MODE` 또는 예외 오류 코드 |
 | `serverAssessment.reason` | string | 서버 승인·보류 사유 |
 | `serverAssessment.confidenceThreshold` | number | 서버의 최종 승인 신뢰도 기준 |
-| `serverAssessment.reviewTargets` | string[], 없을 수 있음 | `ACCEPTED_REVIEW_POLICY`일 때만 있음. 사람 확인이 필요한 허용 구매옵션명. AI가 해당 옵션 값을 생략했어도 허용 목록에 있으면 포함 |
+| `serverAssessment.reviewTargets` | string[], 없을 수 있음 | `ACCEPTED_REVIEW_POLICY`일 때만 있음. 사람 확인이 필요한 허용 구매옵션명. AI가 해당 옵션 값을 생략했어도 허용 목록에 있으면 포함. 생략 확인 대상이 빠져 보류된 경우 그 옵션명도 포함 |
 
 최종 AI 검증 실패 시 추론 어댑터가 `certain=false`와 검토 사유로 제안을 바꿀 수 있습니다. 따라서 `aiAssessment`는 AI 응답 원문 그대로라고 가정하면 안 됩니다. 파싱하지 못한 응답은 빈 제안 목록으로 나타날 수 있습니다. 낮은 신뢰도로 보류한 경우에는 `aiAssessment.certain=true`가 남아 있을 수도 있습니다.
 

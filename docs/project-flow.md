@@ -91,7 +91,7 @@ SK스토아 상품정보고시는 필수 필드 `productNoticeText`라는 긴 �
 
 실제 AI 결과는 `certain=true`, 최종 신뢰도 `0.80` 이상, 제안 검증 및 단품 결과 검증 통과 조건을 모두 만족해야 성공합니다. 호출 측에서는 HTTP 200 여부만 확인하지 않고 `success`와 `autoApplyCandidate`가 모두 `true`인지 확인해야 합니다.
 
-`resultStatus`는 같은 판단을 값 하나로 알려 줍니다. `inferenceSource=NONE`이면 `ERROR`, `TEST`이면 `TEST_MODE`, `success=true`이면 `autoApplyCandidate`에 따라 `AUTO_APPLY` 또는 `CONFIRM_REQUIRED`, 나머지는 `REVIEW_REQUIRED`입니다(`InferenceResponse.resultStatus()`). 승인 기준을 바꾸지 않으므로 기존 필드로 분기하는 연동도 그대로 동작합니다. `CONFIRM_REQUIRED`는 검증을 통과했지만 `app.inference.review-only-targets` 대상 구매옵션이 허용된 경우(`ACCEPTED_REVIEW_POLICY`)입니다.
+`resultStatus`는 같은 판단을 값 하나로 알려 줍니다. `inferenceSource=NONE`이면 `ERROR`, `TEST`이면 `TEST_MODE`, `success=true`이면 `autoApplyCandidate`에 따라 `AUTO_APPLY` 또는 `CONFIRM_REQUIRED`, 나머지는 `REVIEW_REQUIRED`입니다(`InferenceResponse.resultStatus()`). 승인 기준을 바꾸지 않으므로 기존 필드로 분기하는 연동도 그대로 동작합니다. `CONFIRM_REQUIRED`는 검증을 통과했지만 `app.inference.review-only-targets` 대상 구매옵션이 허용됐거나, `app.inference.omission-review-targets` 대상이 허용됐는데 값이 빠진 단품이 있는 경우(`ACCEPTED_REVIEW_POLICY`)입니다.
 
 값의 의미와 수량·근거의 타당성은 AI가 판단합니다. 서버는 값의 원문 포함 여부를 검사하지 않습니다. 단품 매핑 누락, 허용 이름 위반, 서로 다른 단품의 동일한 최종 구매옵션 조합은 검증 실패입니다. 실패 응답의 매핑·단품 결과 목록은 비워 반환합니다.
 
