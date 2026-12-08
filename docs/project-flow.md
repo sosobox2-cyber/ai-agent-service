@@ -86,7 +86,7 @@ SK스토아 상품정보고시는 필수 필드 `productNoticeText`라는 긴 �
 | `validationErrors` | 누락·중복·허용 범위 위반 등 검증 오류 목록 |
 | `errorCode` | 오류 / 검토 / 테스트 코드, 성공 시 null |
 | `inputHash` | 입력 식별용 SHA-256 해시, 정상 처리 경로에서 64자리 16진수 |
-| `promptVersion` | 프롬프트 버전 표식, 현재 `coupang-option-v48` |
+| `promptVersion` | 프롬프트 버전 표식, 현재 `coupang-option-v46` |
 | `inferenceSource` | 실제 추론 `AI`, 모의 추론 `TEST`, 예외 응답 `NONE` |
 
 실제 AI 결과는 `certain=true`, 최종 신뢰도 `0.80` 이상, 제안 검증 및 단품 결과 검증 통과 조건을 모두 만족해야 성공합니다. 호출 측에서는 HTTP 200 여부만 확인하지 않고 `success`와 `autoApplyCandidate`가 모두 `true`인지 확인해야 합니다.
