@@ -22,6 +22,7 @@ test('운영 표본 스냅샷은 사례별 최신 AI 실행과 검토로 집계�
   assert.equal(gold.counts.FALSE_APPROVAL, 1);
   assert.equal(gold.counts.REVIEW_BUT_CORRECT, 1);
   assert.equal(collectSnapshot(snapshot).budget, null);
+  assert.equal(collectSnapshot(snapshot).versions['coupang-option-v45'].issues.responses, 3);
 });
 
 const { classify, wilson, collect, compareValue, nearMatch, listReferenceOmitted, rescore, loadReviews, assertSameSource } = require('../../../scripts/eval-metrics.cjs');
@@ -176,4 +177,59 @@ test('collect는 검토가 있으면 다시 채점한 결과로 집계한다', t
     reviews: [{ row: 1, status: 'REFERENCE_ISSUE', confirmedValue: '4세트' }] }] });
   assert.equal(collect(dir).versions['coupang-option-v42'].gold.scored, 0);
   assert.equal(collect(dir, null, reviews).versions['coupang-option-v42'].gold.counts.APPROVED_CORRECT, 1);
+});
+
+// 응답 유형 집계는 가짜 응답으로 검증한다. 실제 평가 로그는 Git에 없다.
+const { responseIssues, render } = require('../../../scripts/eval-metrics.cjs');
+const fact = (amount, unit, measure, scope) => ({ amount, unit, measure, scope });
+const qty = (value, operands = []) => ({ targetPurchaseOptionName: '수량', value, calculation: operands.length ? { operands } : null });
+const issueRun = ({ success = false, mappings = [], facts = [], errors = [] } = {}) => ({ response: { success,
+  promptVersion: 'coupang-option-v46', validationErrors: errors, aiAssessment: { mappings, quantityEvidence: { facts } } },
+  comparisons: [] });
+
+test('응답 유형은 빈 값·수량 계층·근거 없는 1개·검증 오류를 응답 단위로 센다', () => {
+  const issues = responseIssues([
+    // 빈 값 2행, 같은 코드 두 번은 응답당 1회
+    { caseId: 'c1', run: issueRun({ mappings: [{ targetPurchaseOptionName: '색상', value: '' },
+      { targetPurchaseOptionName: '개당 중량', value: '  ' }, { targetPurchaseOptionName: '사이즈', value: 'M' }],
+      errors: ['QUANTITY_BINDING_REQUIRED: a', 'QUANTITY_BINDING_REQUIRED: b', 'SIZE_VALUE_REQUIRED'] }) },
+    // 26개를 포장 내 개수로만 기록 → PACK 1. 2개는 COUNT/TOTAL 사실도 있어 제외
+    { caseId: 'c2', run: issueRun({ mappings: [qty('52개', [{ amount: 26, unit: '개' }, { amount: 2, unit: '개' }])],
+      facts: [fact(26, '개', 'COUNT', 'PACK'), fact(2, '개', 'COUNT', 'TOTAL'), fact(2, '개', 'COUNT', 'PACK')],
+      errors: ['QUANTITY_BINDING_REQUIRED'] }) },
+    // 피연산자 없는 1개만 근거 없음. 승인 응답
+    { caseId: 'c3', run: issueRun({ success: true, mappings: [qty('1개')] }) },
+    { caseId: 'c4', run: issueRun({ success: true, mappings: [qty('1개', [{ amount: 1, unit: '개' }])],
+      facts: [fact(1, '개', 'COUNT', 'TOTAL')] }) },
+    // 응답이 없는 오류 실행은 세지 않는다
+    { caseId: 'c5', run: { error: 'AI_TIMEOUT' } }]);
+  assert.deepEqual(issues, { responses: 4, approved: 2, emptyResponses: 1, emptyRows: 2, qtyFromPack: 1, qtyUngrounded1: 1,
+    codes: { QUANTITY_BINDING_REQUIRED: 2, SIZE_VALUE_REQUIRED: 1 } });
+});
+
+test('collect는 계획 필터와 최신 실행 기준으로 응답 유형을 버전별로 집계하고 출력한다', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-issues-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const events = [];
+  const add = (id, caseId, trialId, body) => {
+    fs.writeFileSync(path.join(dir, id + '.json'), JSON.stringify(body));
+    events.push({ id, event: 'completed', caseId, trialId, costUsd: 0.002 });
+  };
+  add('a', 'c1', 'gold150-v46-c1', issueRun({ mappings: [{ targetPurchaseOptionName: '색상', value: '' }] }));
+  // 같은 상품의 재실행은 마지막 것만 센다
+  add('b', 'c1', 'gold150-v46-c1', issueRun({ success: true, mappings: [qty('1개')] }));
+  add('c', 'c2', 'gold150-v46-c2', issueRun({ errors: ['QUANTITY_SOURCE_CONFLICT: x'] }));
+  // 다른 계획 실행은 걸러진다
+  add('d', 'c3', 'holdout150-v46-c3', issueRun({ mappings: [{ targetPurchaseOptionName: '색상', value: '' }] }));
+  fs.writeFileSync(path.join(dir, 'ledger.jsonl'), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+  const result = collect(dir, new Set(['gold150-v46-c1', 'gold150-v46-c2']));
+  const issues = result.versions['coupang-option-v46'].issues;
+  assert.equal(issues.responses, 2);
+  assert.equal(issues.approved, 1);
+  assert.equal(issues.emptyResponses, 0);
+  assert.equal(issues.qtyUngrounded1, 1);
+  assert.deepEqual(issues.codes, { QUANTITY_SOURCE_CONFLICT: 1 });
+  const text = render(result, 2);
+  assert.match(text, /응답 유형\(응답 2건\): 승인 1 · 빈 값 응답 0\(0행\) · 수량←PACK 피연산자 0 · 근거 없는 수량=1개 1/);
+  assert.match(text, /검증 오류\(응답당 1회\): QUANTITY_SOURCE_CONFLICT 1/);
 });
