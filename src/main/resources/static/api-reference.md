@@ -1,9 +1,5 @@
 # 구매옵션 매핑 API 연동 명세서
 
-v44: 사이즈 계열은 단품명·상품명에 유일한 사이즈가 있는데 생략하거나 다른 값·치수·목록을 제출하면 `SIZE_VALUE_REQUIRED`/`SIZE_VALUE_INVALID` 검증 오류로 반려합니다. 여러 사이즈나 대응이 불명확한 경우의 기존 생략 정책은 유지합니다. FULL 지침의 개당 중량·용량은 판매 단위 하나 기준이며 서버가 중량을 자동 계산하지 않습니다. 외부 필드·Schema·LIGHT 계약은 동일합니다.
-
-v43: 실제 AI 제안의 기간 숫자를 수량 근거로 사용하거나 색상에 자리표시자·사이즈 전용 값·명확한 여러 색 목록을 넣으면 서버 검증에서 반려합니다(`RESULT_VALIDATION_FAILED`). 반려 제안은 `aiAssessment`에 보존하며 자동 적용 결과 목록은 비웁니다. API 필드와 프롬프트·Schema 계약은 동일합니다.
-
 ## 1. API 개요
 
 SK스토아 상품의 단품 옵션명을 쿠팡 구매옵션별 값으로 구분하는 동기식 API입니다. 한 요청에 상품 하나와 단품 1~200개를 전달합니다. 쿠팡 상품 등록·수정은 수행하지 않습니다.
@@ -35,7 +31,7 @@ SK스토아 상품의 단품 옵션명을 쿠팡 구매옵션별 값으로 구�
 | 메서드 | `POST` |
 | 경로 | `/api/v1/coupang/purchase-options/infer` |
 | 로컬 기본 주소 | `http://127.0.0.1:8081` — 기본 설정, 실행 환경에서 변경 가능 |
-| 기존 안내의 배포 주소 | `https://ai-agent-service-seven.vercel.app` |
+| 운영 주소 | `https://ai-agent-service-production-7624.up.railway.app` |
 | 요청 헤더 | `Content-Type: application/json`, 인증 ON일 때 `X-API-Key` |
 | 응답 | JSON, 비스트리밍 |
 | 인코딩 | 요청 JSON 파일은 UTF-8로 저장 |
@@ -103,7 +99,11 @@ curl --request POST 'http://127.0.0.1:8081/api/v1/coupang/purchase-options/infer
   --data-binary '@request.json'
 ```
 
-실제 AI 분석은 `testMode=false`로 바꾸거나 쿼리를 생략합니다. PowerShell에서는 `curl.exe`와 한 줄 명령을 사용할 수 있습니다. 운영 호출은 담당자가 확인한 기본 주소로 교체하세요.
+실제 AI 분석은 `testMode=false`로 바꾸거나 쿼리를 생략합니다. PowerShell에서는 `curl.exe`와 한 줄 명령을 사용할 수 있습니다. 운영 호출은 위 표의 운영 주소로 바꾸세요.
+
+### 응답 시간과 타임아웃
+
+실제 AI 분석은 수 초가 걸립니다. 2026-12 운영 평가 460건 기준 응답 시간은 중앙값 약 6초, 90%가 약 10초 이내, 최대 약 27초였습니다(추가 상세 분석 포함). 한 요청에서 AI를 최대 두 번 호출하므로 클라이언트 읽기 타임아웃은 **90초 이상**을 권장합니다. 타임아웃이 나도 서버에서는 AI 호출·과금이 이미 진행됐을 수 있으니 자동으로 재호출하지 마세요(8절). 테스트 모드는 AI를 호출하지 않아 즉시 응답합니다.
 
 ## 3. 연동 시 중요: 결과 처리 규칙
 
@@ -130,7 +130,15 @@ curl --request POST 'http://127.0.0.1:8081/api/v1/coupang/purchase-options/infer
 | `RESULT_VALIDATION_FAILED` | 결과 검증 실패. HTTP 200이어도 최종 목록은 비어 있으므로 검토 |
 | `TEST_MODE` | 모의 결과가 있어도 실제 적용 대상으로 사용하지 않음 |
 
-검증을 통과하면 `success=true`입니다. 다만 사람 확인 대상 구매옵션(기본: `사이즈`, `모델명/품번`, `개당 캡슐/정`, `침구류사이즈`, 설정 `app.inference.review-only-targets`)이 허용된 상품은 `autoApplyCandidate=false`, `serverAssessment.decisionCode=ACCEPTED_REVIEW_POLICY`로 반환합니다. 생략 확인 대상(기본: `수량`, `패션의류/잡화 사이즈`, `여성위생용품 사이즈`, 설정 `app.inference.omission-review-targets`)이 허용됐는데 값이 빠진 단품이 있어도 같은 판정입니다. 서버가 단일상품 수량=1개를 채운 경우는 생략이 아닙니다. 수량 값이 있어도 원문 표기가 두 구성의 합산(`x5 + … x5`)이거나, 한 포장 판매(`4P세트`, `(1박스)`, `한봉지`)인데 수량이 1이 아니면 같은 판정이고 `reviewTargets`에 `수량`이 들어갑니다. 이때도 `optionMappings`와 `items`는 채워져 있어 검토 화면에 AI 값을 그대로 보여 줄 수 있습니다. 그 외 반려는 두 플래그가 모두 false입니다. `autoApplyCandidate=true`는 후속 시스템의 적용 후보라는 뜻이며 **이 API가 쿠팡 상품을 등록하거나 수정했다는 뜻이 아닙니다.**
+검증을 통과하면 `success=true`입니다. 다만 아래 경우에는 검증을 통과해도 `autoApplyCandidate=false`, `serverAssessment.decisionCode=ACCEPTED_REVIEW_POLICY`, `resultStatus=CONFIRM_REQUIRED`로 반환하고, 사람이 확인할 구매옵션명을 `serverAssessment.reviewTargets`에 넣습니다.
+
+| 경우 | `reviewTargets`에 들어가는 이름 |
+| --- | --- |
+| 오답률이 높은 구매옵션이 허용됨: `사이즈`, `모델명/품번`, `개당 캡슐/정`, `침구류사이즈` (설정 `app.inference.review-only-targets`) | 허용된 해당 구매옵션 |
+| `수량`, `패션의류/잡화 사이즈`, `여성위생용품 사이즈`가 허용됐는데 값이 빠진 단품이 있음 (설정 `app.inference.omission-review-targets`). 서버가 단일상품 수량=1개를 채운 경우는 빠진 것이 아님 | 빠진 구매옵션 |
+| 수량 값은 있지만 원문 표기가 두 구성의 합산(`x5 + … x5`)이거나, 한 포장 판매(`4P세트`, `(1박스)`, `한봉지`)인데 수량이 1이 아님 | `수량` |
+
+여러 경우가 겹치면 이름이 모두 들어갑니다. 이때도 `optionMappings`와 `items`는 채워져 있어 검토 화면에 AI 값을 그대로 보여 줄 수 있습니다. 그 외 반려는 두 플래그가 모두 false입니다. `autoApplyCandidate=true`는 후속 시스템의 적용 후보라는 뜻이며 **이 API가 쿠팡 상품을 등록하거나 수정했다는 뜻이 아닙니다.**
 
 허용 목록은 사용할 수 있는 구매옵션의 범위입니다. 서버는 단품마다 최소 하나의 AI 매핑을 요구합니다. 최종 `items.purchaseOptions`에서는 AI가 매핑하지 않은 항목 중 기본단위 설정이 없는 항목을 `"없음"`으로 채우며, 기본단위가 설정된 누락 항목은 생략합니다. 후속 시스템이 반드시 요구하는 구매옵션은 실제 값이 추출되었는지 호출자가 추가로 확인하세요.
 
@@ -332,29 +340,26 @@ AI가 매핑하지 않은 허용 구매옵션 중 기본단위 설정이 없는 
 
 `evidence`와 `context`는 문자열 `source`, `text`를 갖습니다. AI 스키마의 source는 `goodsName`, `productNoticeText`, `productCompositionText`, `optionName1` 중 하나입니다. DIRECT는 직접 추출, CONVERT는 단위 변환, SUM은 합산, PACK_COUNT는 묶음 수량, PACK_CONTENT는 묶음 내부 수량을 뜻합니다. 수량 계열에는 아래 출처·계층 검증을 추가 적용합니다. 일반 SUM 산술을 서버에서 다시 계산하지는 않습니다. 인원 수 형식과 인증·등록번호를 모델명으로 사용하는 오류에 대한 기존 검사도 유지합니다.
 
-### aiAssessment.quantityEvidence (v31)
+### aiAssessment.quantityEvidence
 
-실제 AI가 수량·개당 수량·개당 중량·개당 용량 중 하나라도 요청받으면 FULL 응답에서 이 객체를 필수 제출합니다. 호출자가 요청에 넣는 필드는 아닙니다. 승인·반려 모두 `aiAssessment.quantityEvidence`에 보존합니다. 과거 이력과 비대상 응답에는 필드가 없을 수 있습니다. 새로운 응답 필드를 거부하는 엄격한 클라이언트 DTO는 갱신해야 합니다.
-
-v34는 AI 입력에 원문에서 찾은 숫자·단위 후보 `sourceHints`를 추가합니다. 후보는 실제 상품 원문에서 추출하지만 대상 본품·판매 계층의 확정값이 아닙니다. 요청과 공개 응답의 필드는 바뀌지 않습니다.
+실제 AI가 수량·개당 수량·개당 중량·개당 용량 중 하나라도 요청받으면 FULL 응답에서 이 객체를 필수 제출합니다. 호출자가 요청에 넣는 필드는 아닙니다. 승인·반려 모두 `aiAssessment.quantityEvidence`에 보존합니다. 비대상 응답에는 필드가 없을 수 있습니다. 새로운 응답 필드를 거부하는 엄격한 클라이언트 DTO는 갱신해야 합니다.
 
 | 목록 | 필드 | 의미 |
 |---|---|---|
 | `facts` | `id`, `optionId`, `componentId`, `role`, `measure`, `scope`, `amount`, `unit`, `source`, `quote` | 매핑과 독립된 원문 사실. 충돌 때문에 매핑을 생략해도 유지 |
-| `bindings` | `optionId`, `targetPurchaseOptionName`, `componentId`, `scope`, `evidenceIds` | v29~v30 이력에만 있을 수 있는 이전 연결 형식. v31부터 AI는 이 목록을 출력하지 않음 |
+| `bindings` | `optionId`, `targetPurchaseOptionName`, `componentId`, `scope`, `evidenceIds` | 이전 연결 형식. 현재 AI는 이 목록을 출력하지 않으며 빈 값이거나 없을 수 있음 |
 | `sourceReviews` | `optionId`, `source`, `status` | 각 단품의 비어 있지 않은 입력 출처 검토. EXTRACTED / NO_RELEVANT_FACT / AMBIGUOUS |
 
-`role`은 MAIN(대상 본품), EXTRA(명시된 사은품·추가 구성)입니다. `measure`는 COUNT/WEIGHT/VOLUME, `scope`는 ITEM/PACK/TOTAL입니다. 수량은 COUNT/TOTAL(판매 포장 수), 개당 수량은 COUNT/PACK(포장 하나의 내용물 수), 개당 중량·용량은 WEIGHT·VOLUME/ITEM입니다. v31은 계산 피연산자의 원문 숫자·단위·출처와 `facts`를 서버가 대조해 연결합니다. 두 개 이상의 사실에 동일하게 맞아 연결이 모호하면 검토로 보냅니다.
+`role`은 MAIN(대상 본품), EXTRA(명시된 사은품·추가 구성)입니다. `measure`는 COUNT/WEIGHT/VOLUME, `scope`는 ITEM/PACK/TOTAL입니다. 수량은 COUNT/TOTAL(판매 포장 수), 개당 수량은 COUNT/PACK(포장 하나의 내용물 수), 개당 중량·용량은 WEIGHT·VOLUME/ITEM입니다. 서버는 계산 피연산자의 원문 숫자·단위·출처와 `facts`를 서버가 대조해 연결합니다. 두 개 이상의 사실에 동일하게 맞아 연결이 모호하면 검토로 보냅니다.
 
-서버는 인용문과 제출 수치의 원문 존재, 단품·출처 연결, 단위 동치, 같은 본품·계층의 충돌, 다른 본품의 개당 물리량 합산·대표값 선택을 검사합니다. 상품명과 구성에서 명시한 팩·롤·매 수가 다르면 AI가 한쪽 사실을 누락해도 반려합니다. v32부터 서로 다른 개수 단위(매·롤·팩)를 숫자만으로 충돌 처리하지 않으며, 호출자가 지정한 단위 선택지에 원문 단위가 있으면 AI가 임의로 기본단위로 바꾼 제안은 반려합니다. v37부터 단품이 하나이고 원본 옵션명이 `단일상품` 또는 `단품`이며 모든 상품 원문에 명시적 판매 개수·포장 수가 없으면 서버가 `수량=1개`를 정책 근거와 함께 보완합니다. 다른 수량 계열 매핑의 근거·신뢰도 검사는 그대로 적용합니다. `amount=null`은 숫자 없는 명시적 1세트 또는 이 단일상품 1개 정책에만 허용합니다.
+서버는 인용문과 제출 수치의 원문 존재, 단품·출처 연결, 단위 동치, 같은 본품·계층의 충돌, 다른 본품의 개당 물리량 합산·대표값 선택을 검사합니다. 상품명과 구성에서 명시한 팩·롤·매 수가 다르면 AI가 한쪽 사실을 누락해도 반려합니다. 서로 다른 개수 단위(매·롤·팩)는 숫자만으로 충돌 처리하지 않으며, 호출자가 지정한 단위 선택지에 원문 단위가 있으면 AI가 임의로 기본단위로 바꾼 제안은 반려합니다. 단품이 하나이고 원본 옵션명이 `단일상품` 또는 `단품`이며 모든 상품 원문에 명시적 판매 개수·포장 수가 없으면 서버가 `수량=1개`를 정책 근거와 함께 보완합니다. 다른 수량 계열 매핑의 근거·신뢰도 검사는 그대로 적용합니다. `amount=null`은 숫자 없는 명시적 1세트 또는 이 단일상품 1개 정책에만 허용합니다.
 
-v38은 단일 본품의 구성 원문에 `50ml×30포×4세트`처럼 낱개 용량·포장 내 개수·판매 포장 수가 모두 명시되면 `수량=4세트`, `개당 용량=1500ml`를 포장 기준으로 검증합니다. `PACK_CAPACITY` 계산은 낱개 용량과 포장 내 개수의 근거를 같은 본품에 연결하고 곱셈식·결과를 대조합니다. `4세트 + 50ml`처럼 계층이 어긋난 제안은 반려합니다. 다른 출처의 용량이 충돌하거나 근거가 불충분하면 자동 보완하지 않습니다.
+단일 본품의 구성 원문에 `50ml×30포×4세트`처럼 낱개 용량·포장 내 개수·판매 포장 수가 모두 명시되면 `수량=4세트`, `개당 용량=1500ml`를 포장 기준으로 검증합니다.
 
-v39는 같은 구성 원문에 명시된 판매 포장 수의 `PACK_COUNT` 피연산자가 빈 경우에 한해, 연결된 `COUNT/TOTAL` 사실을 확인하고 이를 보완합니다.
-
-v40은 `50 ml × 30 포 × 4 세트`처럼 숫자와 단위 사이에 공백이 있는 구성과 `0.05L×30포×4세트`처럼 1보다 작은 양의 리터 수치를 인식합니다. 두 번째 식의 포장당 용량은 `1.5L`이며 `1500ml`와 동치입니다. 다른 출처의 용량은 ml로 환산해 비교하고, 실제로 다르면 자동 보완하지 않습니다. 원문 인용과 피연산자 단위는 보존합니다.
-
-v41은 `0.05L`을 `50ml`로 환산해 제출한 AI 제안도 낱개 용량으로 인식합니다. 판매 수량이 `4세트`이면 `4세트 + 개당 용량 50ml` 조합은 `QUANTITY_LEVEL_MISMATCH`로 반려합니다.
+- `PACK_CAPACITY` 계산은 낱개 용량과 포장 내 개수의 근거를 같은 본품에 연결하고 곱셈식·결과를 대조합니다. 다른 출처의 용량이 충돌하거나 근거가 불충분하면 자동 보완하지 않습니다.
+- 숫자와 단위 사이 공백(`50 ml × 30 포 × 4 세트`)과 1보다 작은 리터 수치(`0.05L×30포×4세트`, 포장당 `1.5L` = `1500ml`)도 인식합니다. 다른 출처의 용량은 ml로 환산해 비교하며, 원문 인용과 피연산자 단위는 보존합니다.
+- `4세트 + 개당 용량 50ml`처럼 판매 포장 수와 낱개 용량을 섞은 제안은 `QUANTITY_LEVEL_MISMATCH`로 반려합니다. `0.05L`을 `50ml`로 환산해 제출한 경우도 같습니다.
+- 같은 구성 원문에 명시된 판매 포장 수의 `PACK_COUNT` 피연산자가 비어 있으면, 연결된 `COUNT/TOTAL` 사실을 확인한 경우에만 보완합니다.
 
 검증 오류는 기존 `validationErrors`에 QUANTITY_EVIDENCE_REQUIRED, QUANTITY_SOURCE_MISMATCH, QUANTITY_SOURCE_CONFLICT, QUANTITY_MIXED_ITEMS, QUANTITY_SCOPE_MISMATCH 등의 접두어로 기록합니다. 기존 REVIEW_REQUIRED/RESULT_VALIDATION_FAILED 및 최종 빈 결과 계약을 유지합니다. AI가 검토하지 못한 원문을 NO_RELEVANT_FACT로 잘못 분류하는 등 사실 추출의 완전성을 보장하지는 못합니다.
 
