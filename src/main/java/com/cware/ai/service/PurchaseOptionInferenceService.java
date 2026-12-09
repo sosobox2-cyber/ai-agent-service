@@ -95,14 +95,16 @@ public class PurchaseOptionInferenceService {
                 .filter(properties.omissionReviewTargets()::contains).filter(t -> !held.contains(t))
                 .filter(t -> request.options().stream().anyMatch(o -> !present.contains(o.optionId() + "\u0000" + t)))
                 .toList();
-        if (!held.isEmpty() || !omitted.isEmpty()) {
-            List<String> targets = new ArrayList<>(held); targets.addAll(omitted);
-            String reason = !held.isEmpty() && omitted.isEmpty()
-                    ? "서버 검증은 통과했지만 사람 확인 대상 구매옵션(" + String.join(", ", held) + ")이 있어 자동 적용 후보에서 제외했습니다."
-                    : held.isEmpty()
-                    ? "서버 검증은 통과했지만 생략된 구매옵션(" + String.join(", ", omitted) + ")이 있어 자동 적용 후보에서 제외했습니다."
-                    : "서버 검증은 통과했지만 사람 확인 대상 구매옵션(" + String.join(", ", held) + ")과 생략된 구매옵션("
-                            + String.join(", ", omitted) + ")이 있어 자동 적용 후보에서 제외했습니다.";
+        // 원문이 합산(x5 + x5)이나 한 포장 판매(4P세트, 1박스)로 해석이 갈리는 수량은 값이 있어도 사람 확인 후 적용한다.
+        List<String> ambiguous = !held.contains("수량") && !omitted.contains("수량")
+                && AmbiguousQuantityPolicy.ambiguous(request, mappings) ? List.of("수량") : List.of();
+        if (!held.isEmpty() || !omitted.isEmpty() || !ambiguous.isEmpty()) {
+            List<String> targets = new ArrayList<>(held); targets.addAll(omitted); targets.addAll(ambiguous);
+            List<String> causes = new ArrayList<>();
+            if (!held.isEmpty()) causes.add("사람 확인 대상 구매옵션(" + String.join(", ", held) + ")");
+            if (!omitted.isEmpty()) causes.add("생략된 구매옵션(" + String.join(", ", omitted) + ")");
+            if (!ambiguous.isEmpty()) causes.add("원문 표기상 합산·포장 단위로 해석이 갈리는 수량");
+            String reason = "서버 검증은 통과했지만 " + String.join(", ", causes) + "이 있어 자동 적용 후보에서 제외했습니다.";
             return diagnose(new InferenceResponse(request.goodsId(), true, false, confidence, mappings, items,
                     proposal.reason(), List.of(), null, hash, properties.promptVersion(), source),
                     proposal, "ACCEPTED_REVIEW_POLICY", reason, List.copyOf(targets));

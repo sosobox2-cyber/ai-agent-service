@@ -10,7 +10,7 @@ PurchaseOptionController → PurchaseOptionInferenceService
 
 ## 유지할 동작
 - 승인: `certain=true`, 전체·개별 최저 confidence ≥ 0.80, 구조·단위·단품·수량 근거(`QuantityEvidenceValidator`)·값 계약(`AiValueContract`, `ExplicitSizeValidator`) 통과.
-- 승인돼도 `app.inference.review-only-targets`(사이즈, 모델명/품번, 개당 캡슐/정, 침구류사이즈) 대상이 허용되면 `autoApplyCandidate=false`, `ACCEPTED_REVIEW_POLICY`. 허용 옵션 생략은 승인하되, `app.inference.omission-review-targets`(수량, 패션의류/잡화 사이즈, 여성위생용품 사이즈)가 허용됐는데 최종 매핑에 빠진 단품이 있으면 같은 `ACCEPTED_REVIEW_POLICY`다(서버 단일상품 1개 정책으로 채운 수량은 생략이 아님). 두 목록 모두 확정값 평가 근거 없이 바꾸지 않는다.
+- 승인돼도 `app.inference.review-only-targets`(사이즈, 모델명/품번, 개당 캡슐/정, 침구류사이즈) 대상이 허용되면 `autoApplyCandidate=false`, `ACCEPTED_REVIEW_POLICY`. 허용 옵션 생략은 승인하되, `app.inference.omission-review-targets`(수량, 패션의류/잡화 사이즈, 여성위생용품 사이즈)가 허용됐는데 최종 매핑에 빠진 단품이 있으면 같은 `ACCEPTED_REVIEW_POLICY`다(서버 단일상품 1개 정책으로 채운 수량은 생략이 아님). 수량 값이 있어도 원문이 두 곱셈 구성의 `+` 합산이거나 한 포장 판매 표기인데 수량≠1이면 같은 판정(`AmbiguousQuantityPolicy`). 두 목록과 수량 패턴 모두 확정값 평가 근거 없이 바꾸지 않는다.
 - 모의 결과는 항상 `TEST_MODE`, `success=false`. 모의 성공을 실제 AI 정확도로 보고하지 않는다.
 - 반려 제안은 `aiAssessment`에 보존한다. 서버가 바꾼 매핑은 `serverNormalization`을 남긴다.
 - LIGHT→FULL 재추론은 한 번만. 통신 오류·낮은 confidence만으로 재호출하지 않는다.

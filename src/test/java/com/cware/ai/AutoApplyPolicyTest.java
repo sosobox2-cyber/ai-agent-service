@@ -135,6 +135,53 @@ class AutoApplyPolicyTest {
         assertThat(held.serverAssessment().reason()).contains("사람 확인 대상 구매옵션(모델명/품번)", "생략된 구매옵션(패션의류/잡화 사이즈)");
     }
 
+    private InferenceResponse inferQuantity(String goodsName, String quantity) {
+        var request = new InferenceRequest("policy", goodsName, null, List.of("색상", "수량"),
+                List.of(new SourceOption("1", "블랙")), "검증용 상품 정보", List.of());
+        var proposal = Fixtures.grounded(request, new MappingProposal(true, .95, List.of(
+                new MappingProposal.Entry("1", "색상", "블랙", .95), new MappingProposal.Entry("1", "수량", quantity, .95)), "수량 판단"));
+        return new PurchaseOptionInferenceService(new RequestValidator(), ignored -> proposal, new ResultValidator(),
+                new InputHashService(new ObjectMapper()), Fixtures.properties(HELD, OMISSION)).infer(request);
+    }
+
+    @Test void holdsQuantityWhenSourceSumsTwoMultipliedComponents() {
+        // 두 구성을 더해야 판매 수량이다(정답 10개). AI가 한 구성(5개)만 냈다. 값은 그대로 두고 사람 확인으로 보낸다.
+        var held = inferQuantity("숯불구이맛 70g x5개 + 불닭 70g x5개", "5개");
+        assertThat(held.validationErrors()).isEmpty();
+        assertThat(held.success()).isTrue();
+        assertThat(held.autoApplyCandidate()).isFalse();
+        assertThat(held.serverAssessment().decisionCode()).isEqualTo("ACCEPTED_REVIEW_POLICY");
+        assertThat(held.serverAssessment().reviewTargets()).containsExactly("수량");
+        assertThat(held.serverAssessment().reason()).contains("합산·포장 단위");
+        assertThat(held.items().get(0).purchaseOptions()).containsEntry("수량", "5개");
+    }
+
+    @Test void holdsQuantityOtherThanOneWhenSourceSellsOnePackage() {
+        // 한 봉지로 판매한다(정답 1개). AI가 안에 든 개수(50개)를 냈다.
+        var held = inferQuantity("기타 피크(50개) 한봉지", "50개");
+        assertThat(held.validationErrors()).isEmpty();
+        assertThat(held.autoApplyCandidate()).isFalse();
+        assertThat(held.serverAssessment().reviewTargets()).containsExactly("수량");
+        // 같은 패턴이 없는 일반 수량은 그대로 자동 적용 후보다.
+        assertThat(inferQuantity("기타 피크 50개", "50개").autoApplyCandidate()).isTrue();
+    }
+
+    @Test void ambiguousQuantityPatterns() {
+        var request = (java.util.function.Function<String, InferenceRequest>) name -> new InferenceRequest("p", name, null,
+                List.of("수량"), List.of(new SourceOption("1", "블랙")), "정보", List.of());
+        java.util.function.Function<String, List<OptionMapping>> qty = v -> List.of(
+                new OptionMapping("1", "블랙", "수량", v, .95, null, null, null));
+        // 한 포장 표기: 수량이 1이면 이미 포장 단위로 낸 것이므로 보류하지 않는다.
+        assertThat(AmbiguousQuantityPolicy.ambiguous(request.apply("머그 4P세트"), qty.apply("4개"))).isTrue();
+        assertThat(AmbiguousQuantityPolicy.ambiguous(request.apply("머그 4P세트"), qty.apply("1세트"))).isFalse();
+        assertThat(AmbiguousQuantityPolicy.ambiguous(request.apply("김 30봉(1박스)"), qty.apply("30개"))).isTrue();
+        // 합산 표기는 값과 관계없이 보류한다.
+        assertThat(AmbiguousQuantityPolicy.ambiguous(request.apply("참치 100g x8개 +마요참치 100g x8개"), qty.apply("16개"))).isTrue();
+        // 곱셈 하나, 수량 매핑 없음은 보류하지 않는다.
+        assertThat(AmbiguousQuantityPolicy.ambiguous(request.apply("참치 100g x8개"), qty.apply("8개"))).isFalse();
+        assertThat(AmbiguousQuantityPolicy.ambiguous(request.apply("머그 4P세트"), List.of())).isFalse();
+    }
+
     @Test void rejectionStaysRejection() {
         var proposal = new MappingProposal(true, .50, List.of(new MappingProposal.Entry("1", "색상", "블랙", .50)), "낮은 신뢰도");
         var rejected = infer(List.of("색상", "사이즈"), proposal);
