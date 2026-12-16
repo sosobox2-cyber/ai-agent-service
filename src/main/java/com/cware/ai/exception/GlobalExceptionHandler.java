@@ -3,10 +3,14 @@ package com.cware.ai.exception;
 import com.cware.ai.config.InferenceProperties;
 import com.cware.ai.dto.InferenceResponse;
 import com.cware.ai.dto.ServerAssessment;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -36,6 +40,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<InferenceResponse> invalidParameter(MethodArgumentTypeMismatchException e) {
         return ResponseEntity.badRequest().body(error("INVALID_REQUEST", "요청 매개변수를 확인하세요.", List.of()));
+    }
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<InferenceResponse> methodNotAllowed(HttpRequestMethodNotSupportedException e, HttpServletRequest request) {
+        return rejected(e, request, "METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.");
+    }
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<InferenceResponse> unsupportedMediaType(HttpMediaTypeNotSupportedException e, HttpServletRequest request) {
+        return rejected(e, request, "UNSUPPORTED_MEDIA_TYPE", "지원하지 않는 Content-Type입니다.");
+    }
+    private ResponseEntity<InferenceResponse> rejected(ErrorResponse e, HttpServletRequest request, String code, String reason) {
+        // 호출자 실수이므로 스택 없이 한 줄만 남긴다. 쿼리·본문·헤더는 민감할 수 있어 기록하지 않는다.
+        LOG.warn("지원하지 않는 요청을 거절했습니다. status={} method={} uri={}",
+                e.getStatusCode().value(), request.getMethod(), request.getRequestURI());
+        return ResponseEntity.status(e.getStatusCode()).headers(e.getHeaders()).body(error(code,reason,List.of()));
     }
     @ExceptionHandler(Exception.class)
     public ResponseEntity<InferenceResponse> unexpected(Exception e) {

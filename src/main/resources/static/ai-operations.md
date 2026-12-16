@@ -320,9 +320,11 @@ API 키가 없으면 OpenAI를 호출하는 대신 AI_NOT_CONFIGURED/503을 던�
 | 그 밖의 외부 오류 | AI_UPSTREAM_ERROR / 502 |
 | 입력 DTO·업무 검증 또는 매개변수 변환 실패 | INVALID_REQUEST / 400 |
 | 요청 JSON 해석 실패 | INVALID_JSON / 400 |
+| 지원하지 않는 HTTP 메서드 | METHOD_NOT_ALLOWED / 405 |
+| 지원하지 않거나 누락된 Content-Type | UNSUPPORTED_MEDIA_TYPE / 415 |
 | 미처리 예외 | INTERNAL_ERROR / 500 |
 
-SafeErrorHandler는 외부 오류 본문·헤더를 읽어 에러에 포함하지 않습니다. GlobalExceptionHandler는 예외 응답의 상품 ID·해시를 null, 출처를 NONE, 사용량을 빈 목록으로 반환합니다. 다른 미처리 MVC 예외도 포괄 예외 처리기에 들어갈 수 있습니다. 메서드·미디어 타입 오류 등의 HTTP 계약을 추가하려면 별도 구현·테스트가 필요하며 이번 작업에서는 변경하지 않았습니다.
+SafeErrorHandler는 외부 오류 본문·헤더를 읽어 에러에 포함하지 않습니다. GlobalExceptionHandler는 예외 응답의 상품 ID·해시를 null, 출처를 NONE, 사용량을 빈 목록으로 반환합니다. 405·415는 호출자 오류이므로 상태·메서드·URI만 WARN 한 줄로 기록합니다. 그 밖의 미처리 MVC 예외는 포괄 예외 처리기에서 500이 되고 ERROR 스택으로 기록됩니다.
 
 ## 8. AI Usage와 예상 비용
 

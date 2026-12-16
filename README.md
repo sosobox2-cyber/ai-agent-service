@@ -107,6 +107,10 @@ docker run -d --name ai-agent-service -p 127.0.0.1:8081:8081 ai-agent-service:lo
 
 Dockerfile은 [Docker의 다단계 빌드 방식](https://docs.docker.com/build/building/multi-stage/)으로 Maven 빌드 환경과 Java 실행 환경을 분리하며, 실행 컨테이너는 일반 사용자로 동작합니다.
 
+## 회사 리눅스 서버 배포
+
+`mvn -Pserver-dist clean package`로 실행 JAR과 시작·종료 스크립트를 담은 ZIP을 만듭니다. 설치, 환경변수, 확인, 되돌리기 방법은 [회사 서버 배포 안내](docs/company-server-deploy.md)를 참고하세요.
+
 ## Vercel 배포
 
 Vercel의 [Container Images](https://vercel.com/docs/functions/container-images) 기능으로 테스트 화면과 Spring Boot API를 함께 배포합니다. 이 기능은 현재 베타이며 Vercel Functions의 요금 및 실행 제한이 적용됩니다. 프로젝트 루트의 `Dockerfile.vercel`을 자동 감지해 Java 17 이미지로 빌드하고 모든 요청을 컨테이너로 연결합니다.

@@ -478,6 +478,23 @@ class PurchaseOptionApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"));
     }
+    @Test void unsupportedMethodIsMethodNotAllowed() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(URL))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", "POST"))
+                .andExpect(jsonPath("$.errorCode").value("METHOD_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.autoApplyCandidate").value(false));
+        verifyNoInteractions(ai);
+    }
+    @Test void unsupportedContentTypeIsUnsupportedMediaType() throws Exception {
+        mvc.perform(post(URL).contentType(MediaType.TEXT_PLAIN).content(mapper.writeValueAsString(Fixtures.request())))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.autoApplyCandidate").value(false));
+        verifyNoInteractions(ai);
+    }
     @Test void unsafeMappingIsBusinessFailure() throws Exception {
         when(ai.infer(any())).thenReturn(Fixtures.proposal());
         mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(Fixtures.ambiguous())))
