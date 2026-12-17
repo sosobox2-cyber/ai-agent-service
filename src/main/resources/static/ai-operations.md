@@ -423,6 +423,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\measure-ai-failove
 
 Docker 이미지의 /app는 root가 만들고 실행자는 app 사용자이며 logs 폴더·쓰기 권한을 별도로 마련하지 않습니다. 현재 Compose에는 로그 볼륨도 없습니다. 파일 생성이 실패할 수 있고 컨테이너 교체 시 로컬 로그가 유실될 수 있으므로 실제 배포 환경의 쓰기 가능 경로·영속 저장 정책을 확인하세요. JSONL의 30일 설정만으로 배포 환경의 영속 보관을 보장하지 않습니다. 이번 작업은 이를 문서 TODO로만 기록하며 배포 설정을 변경하지 않습니다.
 
+### 요청·응답 원문 로그
+
+호출자가 실제로 보낸 값과 돌려준 응답을 확인할 때 켭니다. 기본은 꺼짐이며 켜면 추론 API 호출마다 한 줄씩 기록합니다. `ai-usage.jsonl`에는 계속 본문을 남기지 않습니다.
+
+| 환경변수 | 기본값 |
+|---|---|
+| `AI_TRACE_LOG_ENABLED` | false |
+| `AI_TRACE_LOG_PATH` | logs/ai-trace.jsonl |
+
+- 필드: `timestamp`, `httpStatus`, `elapsedMs`, `query`, `apiKeyId`, `request`, `response`. 요청은 서버가 정규화하기 전 값이며, JSON이 아닌 본문은 문자열로 남깁니다(최대 1MB).
+- 400·502 같은 오류도 남기지만 인증 실패(401)와 서비스 호출 제한(`RATE_LIMIT_EXCEEDED`)은 남기지 않습니다. 헤더는 기록하지 않습니다.
+- 일반 로그에는 본문 없이 `inference_result` 한 줄(상품코드, 결과, 판정 코드, HTTP 상태, 처리시간)을 남깁니다.
+- 날짜별 gzip으로 14일, 전체 1GB까지 보관합니다. 기록에 실패해도 추론은 계속됩니다.
+- LIGHT 실패 후 FULL로 재추론한 경우 첫 LIGHT의 제안은 남지 않고 실패 사유만 `response.aiUsage`에 남습니다.
+- 정보고시의 담당자 연락처 등 상품 본문이 그대로 저장되므로 필요한 동안만 켜고, 파일을 외부로 옮기지 않습니다.
+
 ### 운영 표본
 
 평가 기능(`app.evaluation.enabled=true`)이 켜져 있고 파일 저장소를 쓰면, 운영 추론 API(`/infer`)의 실제 AI 승인 결과 일부를 평가 데이터셋 "운영 표본"(sourceHash `production-sample`)에 저장합니다. 평가 화면에서 실행한 결과는 표본에 넣지 않습니다.

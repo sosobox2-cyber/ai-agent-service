@@ -103,6 +103,24 @@ curl -s -X POST "$URL" -H 'Content-Type: application/json' -H "X-API-Key: $AI_AG
 | `AI_RATE_LIMIT` | OpenAI 계정의 크레딧·한도 |
 | `RATE_LIMIT_EXCEEDED` | `AI_AGENT_RATE_LIMIT_PER_MINUTE` |
 
+### 요청·응답 원문 보기
+
+판정이 예상과 다르면 호출자가 보낸 값과 응답 전체를 기록해 확인한다. `conf/ai-agent.env`에 아래를 넣고 재시작한다.
+
+```sh
+AI_TRACE_LOG_ENABLED=true
+```
+
+```sh
+cd /app/partner/ai/logs
+# 호출마다 판정 요약 한 줄
+tail -F ai-agent.log | grep --line-buffered inference_result
+# 특정 상품의 마지막 요청·응답 전체
+grep '"goodsId":"상품코드"' ai-trace.jsonl | tail -1
+```
+
+상품 본문과 담당자 연락처가 그대로 남으므로 확인이 끝나면 `false`로 되돌린다. 자세한 내용은 [AI 운영 문서](../src/main/resources/static/ai-operations.md)의 "요청·응답 원문 로그" 참고.
+
 ## 5. 재배포와 되돌리기
 
 1. 새 ZIP을 풀고, 실행 중인 버전의 `ai-agent.sh stop` → 새 버전의 `ai-agent.sh start` 순서로 바꾼다. 종료부터 시작 완료까지는 요청을 받지 못한다.

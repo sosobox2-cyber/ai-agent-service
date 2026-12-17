@@ -1,0 +1,3 @@
+# 리눅스에서 실행·로드하는 파일은 Windows 에서 체크아웃해도 LF 를 유지한다.
+*.sh text eol=lf
+bin/ai-agent.env.example text eol=lf
