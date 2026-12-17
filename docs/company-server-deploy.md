@@ -1,6 +1,6 @@
 # 회사 리눅스 서버 배포
 
-개발 서버에서 확인한 ZIP을 그대로 운영에 올린다. 서버마다 다른 값은 ZIP 밖의 환경변수 파일에만 둔다. 아래 경로 `/app/partner/ai`는 예시이며, 다른 곳에 설치하면 `AI_ENV_FILE`로 환경변수 파일 위치를 지정한다.
+개발 서버에서 확인한 ZIP을 그대로 운영에 올린다. 서버마다 다른 값은 ZIP 밖의 환경변수 파일에만 둔다. 기본 설치 경로는 `/app/partner/coupangai`이며, 다른 곳에 설치하면 `AI_ENV_FILE`로 환경변수 파일 위치를 지정한다.
 
 ## 1. 서버 확인
 
@@ -37,7 +37,7 @@ mvn -Pserver-dist clean package
 ## 3. 설치와 시작
 
 ```text
-/app/partner/ai
+/app/partner/coupangai
 ├─ conf/ai-agent.env        환경변수 (직접 작성, 재배포해도 유지)
 ├─ logs/                    ai-agent.log, ai-usage.jsonl, start.out
 ├─ data/evaluation/         운영 표본
@@ -48,7 +48,7 @@ mvn -Pserver-dist clean package
 처음 한 번만 환경변수 파일을 만든다.
 
 ```sh
-cd /app/partner/ai
+cd /app/partner/coupangai
 unzip ai-agent-service-<시각>.zip
 mkdir -p conf
 cp ai-agent-service-<시각>/bin/ai-agent.env.example conf/ai-agent.env
@@ -80,7 +80,7 @@ ai-agent-service-<시각>/bin/ai-agent.sh stop
 키가 명령 기록에 남지 않도록 환경변수 파일에서 읽는다. `request.json`은 저장소의 `examples/ai-request.json`을 복사해 쓴다.
 
 ```sh
-. /app/partner/ai/conf/ai-agent.env
+. /app/partner/coupangai/conf/ai-agent.env
 URL=http://127.0.0.1:$PORT/api/v1/coupang/purchase-options/infer
 
 # ① 화면: 200
@@ -112,7 +112,7 @@ AI_TRACE_LOG_ENABLED=true
 ```
 
 ```sh
-cd /app/partner/ai/logs
+cd /app/partner/coupangai/logs
 # 호출마다 판정 요약 한 줄
 tail -F ai-agent.log | grep --line-buffered inference_result
 # 특정 상품의 마지막 요청·응답 전체

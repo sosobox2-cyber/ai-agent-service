@@ -4,11 +4,11 @@
 # 설명: 쿠팡 구매옵션 AI API(ai-agent-service) 시작·종료·상태 확인
 # 사용법: ai-agent.sh {start|stop|status}
 #
-# 환경변수 파일은 배포 ZIP 밖에 둔다. 기본 위치는 /app/partner/ai/conf/ai-agent.env 이고
+# 환경변수 파일은 배포 ZIP 밖에 둔다. 기본 위치는 /app/partner/coupangai/conf/ai-agent.env 이고
 # AI_ENV_FILE 로 바꿀 수 있다. 로그·데이터·PID 는 conf 의 상위 폴더에 두어 재배포해도 유지한다.
 ############################################################
 
-AI_ENV_FILE="${AI_ENV_FILE:-/app/partner/ai/conf/ai-agent.env}"
+AI_ENV_FILE="${AI_ENV_FILE:-/app/partner/coupangai/conf/ai-agent.env}"
 APP_MARK="-DName=SKSTOA_AiAgentService"
 START_WAIT=90
 STOP_WAIT=100
