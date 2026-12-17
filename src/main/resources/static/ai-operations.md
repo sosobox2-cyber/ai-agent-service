@@ -434,7 +434,7 @@ Docker 이미지의 /app는 root가 만들고 실행자는 app 사용자이며 l
 
 - 필드: `timestamp`, `httpStatus`, `elapsedMs`, `query`, `apiKeyId`, `request`, `response`. 요청은 서버가 정규화하기 전 값이며, JSON이 아닌 본문은 문자열로 남깁니다(최대 1MB).
 - 400·502 같은 오류도 남기지만 인증 실패(401)와 서비스 호출 제한(`RATE_LIMIT_EXCEEDED`)은 남기지 않습니다. 헤더는 기록하지 않습니다.
-- 일반 로그에는 본문 없이 `inference_result` 한 줄(상품코드, 결과, 판정 코드, HTTP 상태, 처리시간)을 남깁니다.
+- 일반 로그에는 본문 없이 `inference_result` 한 줄(상품코드, 결과, 판정 코드, 사유 코드, HTTP 상태, 처리시간)을 남깁니다. `AI_UNCERTAIN`은 AI의 불확실 판단과 서버 검증 실패를 모두 포함하므로 `reasons`로 구분합니다. `[CERTAIN_FALSE]`만 있으면 AI가 확신하지 못한 것이고, 다른 코드가 있으면 서버 검증에서 걸린 것입니다.
 - 날짜별 gzip으로 14일, 전체 1GB까지 보관합니다. 기록에 실패해도 추론은 계속됩니다.
 - LIGHT 실패 후 FULL로 재추론한 경우 첫 LIGHT의 제안은 남지 않고 실패 사유만 `response.aiUsage`에 남습니다.
 - 정보고시의 담당자 연락처 등 상품 본문이 그대로 저장되므로 필요한 동안만 켜고, 파일을 외부로 옮기지 않습니다.
