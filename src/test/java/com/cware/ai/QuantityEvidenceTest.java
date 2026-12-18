@@ -204,6 +204,38 @@ class QuantityEvidenceTest {
         p = new MappingProposal(true, .95, p.mappings(), p.reason(), new QuantityEvidence(p.quantityEvidence().facts(), p.quantityEvidence().bindings(), List.of()));
         assertThat(errors(r, p)).anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"));
     }
+    @Test void ignoresOnlyNoRelevantFactReviewOfSourceMissingFromRequest() {
+        var r = request(List.of("수량"), "4팩", null);
+        var f = fact("a", "main", Measure.COUNT, Scope.TOTAL, "4", "팩", "goodsName", "4팩");
+        var p = proposal(r, List.of(f), "수량", "4개", Calculation.Operation.DIRECT, "개", "a");
+        var absent = new SourceReview("1", "productCompositionText", Status.NO_RELEVANT_FACT);
+        assertThat(errors(r, p)).isEmpty();
+        assertThat(errors(r, withReviews(p, List.of(f), absent))).isEmpty();
+        assertThat(AiValueContractTest.assess(r, withReviews(p, List.of(f), absent)).success()).isTrue();
+
+        // 없는 출처의 추출·모호 표시, 중복, 모르는 단품·출처는 계속 반려한다.
+        for (var reviews : List.of(
+                List.of(new SourceReview("1", "productCompositionText", Status.EXTRACTED)),
+                List.of(new SourceReview("1", "productCompositionText", Status.AMBIGUOUS)),
+                List.of(absent, absent),
+                List.of(new SourceReview("1", "goodsName", Status.EXTRACTED)),
+                List.of(new SourceReview("999", "productCompositionText", Status.NO_RELEVANT_FACT)),
+                List.of(new SourceReview("1", "unknownText", Status.NO_RELEVANT_FACT)),
+                List.of(new SourceReview("1", null, Status.NO_RELEVANT_FACT))))
+            assertThat(errors(r, withReviews(p, List.of(f), reviews.toArray(SourceReview[]::new)))).as(reviews.toString())
+                    .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"));
+        // 없는 출처에서 사실을 뽑았다고 하면 '관련 사실 없음'으로 적어도 반려한다.
+        var invented = fact("b", "main", Measure.COUNT, Scope.TOTAL, "4", "팩", "productCompositionText", "4팩");
+        assertThat(errors(r, withReviews(p, List.of(f, invented), absent)))
+                .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"))
+                .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_MISMATCH"));
+    }
+    private static MappingProposal withReviews(MappingProposal p, List<Fact> facts, SourceReview... added) {
+        List<SourceReview> reviews = new ArrayList<>(p.quantityEvidence().sourceReviews());
+        reviews.addAll(Arrays.asList(added));
+        return new MappingProposal(p.certain(), p.confidence(), p.mappings(), p.reason(),
+                new QuantityEvidence(facts, p.quantityEvidence().bindings(), reviews));
+    }
     @Test void acceptsExplicitSingleSetWithoutFabricatingNumericQuote() {
         var r = request(List.of("수량"), "칫솔 세트", "칫솔 세트");
         var fact = fact("a", "main", Measure.COUNT, Scope.TOTAL, null, "세트", "goodsName", "칫솔 세트");

@@ -348,7 +348,7 @@ AI가 매핑하지 않은 허용 구매옵션 중 기본단위 설정이 없는 
 |---|---|---|
 | `facts` | `id`, `optionId`, `componentId`, `role`, `measure`, `scope`, `amount`, `unit`, `source`, `quote` | 매핑과 독립된 원문 사실. 충돌 때문에 매핑을 생략해도 유지 |
 | `bindings` | `optionId`, `targetPurchaseOptionName`, `componentId`, `scope`, `evidenceIds` | 이전 연결 형식. 현재 AI는 이 목록을 출력하지 않으며 빈 값이거나 없을 수 있음 |
-| `sourceReviews` | `optionId`, `source`, `status` | 각 단품의 비어 있지 않은 입력 출처 검토. EXTRACTED / NO_RELEVANT_FACT / AMBIGUOUS |
+| `sourceReviews` | `optionId`, `source`, `status` | 각 단품의 비어 있지 않은 입력 출처 검토. EXTRACTED / NO_RELEVANT_FACT / AMBIGUOUS. 요청에 없는 출처는 NO_RELEVANT_FACT만 허용 |
 
 `role`은 MAIN(대상 본품), EXTRA(명시된 사은품·추가 구성)입니다. `measure`는 COUNT/WEIGHT/VOLUME, `scope`는 ITEM/PACK/TOTAL입니다. 수량은 COUNT/TOTAL(판매 포장 수), 개당 수량은 COUNT/PACK(포장 하나의 내용물 수), 개당 중량·용량은 WEIGHT·VOLUME/ITEM입니다. 서버는 계산 피연산자의 원문 숫자·단위·출처와 `facts`를 서버가 대조해 연결합니다. 두 개 이상의 사실에 동일하게 맞아 연결이 모호하면 검토로 보냅니다.
 

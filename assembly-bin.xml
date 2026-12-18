@@ -20,6 +20,12 @@
 			<lineEnding>unix</lineEnding>
 		</file>
 		<file>
+			<source>bin/deploy.sh</source>
+			<outputDirectory>bin</outputDirectory>
+			<fileMode>0755</fileMode>
+			<lineEnding>unix</lineEnding>
+		</file>
+		<file>
 			<source>bin/ai-agent.env.example</source>
 			<outputDirectory>bin</outputDirectory>
 			<lineEnding>unix</lineEnding>

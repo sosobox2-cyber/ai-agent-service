@@ -123,8 +123,20 @@ grep '"goodsId":"상품코드"' ai-trace.jsonl | tail -1
 
 ## 5. 재배포와 되돌리기
 
-1. 새 ZIP을 풀고, 실행 중인 버전의 `ai-agent.sh stop` → 새 버전의 `ai-agent.sh start` 순서로 바꾼다. 종료부터 시작 완료까지는 요청을 받지 못한다.
-2. 이전 폴더는 지우지 않는다. 문제가 있으면 새 버전을 `stop`하고 이전 폴더의 `ai-agent.sh start`를 실행한다.
+처음 설치한 폴더 이름을 `ai-agent-service`로 바꿔 두면 이후에는 `bin/deploy.sh`로 배포한다.
+
+1. `mvn -Pserver-dist clean install`로 만든 ZIP을 `/app/partner/coupangai`에 올린다.
+2. 배포한다. 가장 최근 ZIP을 골라 확인 → 종료 → 폴더 교체 → 시작까지 처리한다.
+
+```sh
+/app/partner/coupangai/ai-agent-service/bin/deploy.sh            # 배포
+/app/partner/coupangai/ai-agent-service/bin/deploy.sh rollback   # 바로 전 버전으로 되돌리기
+```
+
+- 종료부터 시작 완료까지는 요청을 받지 못한다.
+- ZIP이 손상됐으면 실행 중인 버전을 멈추지 않는다. 새 버전이 시작되지 않으면 이전 버전으로 되돌리고, 실패한 버전은 `ai-agent-service-failed`에 남긴다.
+- 이전 버전은 `ai-agent-service-prev`에 하나만 보관한다. 올린 ZIP은 지우지 않으므로 필요하면 직접 정리한다.
+- `deploy.sh`가 없는 버전이 설치돼 있으면 처음 한 번은 ZIP에서 꺼내 실행한다: `unzip -jo <ZIP> '*/bin/deploy.sh' && sh deploy.sh`
 
 ## 6. 운영 전환
 

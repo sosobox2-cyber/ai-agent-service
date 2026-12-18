@@ -242,12 +242,20 @@ public final class QuantityEvidenceValidator {
 
     private static void validateReviews(InferenceRequest request, QuantityEvidence context, Map<String, Fact> facts, List<String> errors) {
         Set<String> seen = new HashSet<>();
+        Set<String> optionIds = new HashSet<>();
+        request.options().forEach(option -> optionIds.add(option.optionId()));
         for (SourceReview review : context.sourceReviews()) {
-            if (review == null || review.status() == null || source(request, review.optionId(), review.source()) == null
+            if (review == null || review.status() == null || !optionIds.contains(review.optionId())
+                    || !SOURCES.contains(Objects.toString(review.source(), ""))
                     || !seen.add(key(review.optionId(), review.source()))) {
                 errors.add("QUANTITY_SOURCE_COVERAGE: 출처 검토가 중복되거나 잘못되었습니다."); continue;
             }
             boolean extracted = facts.values().stream().anyMatch(f -> f.optionId().equals(review.optionId()) && f.source().equals(review.source()));
+            // 요청에 없는 출처는 '관련 사실 없음'만 허용한다. 실제로 맞는 말이므로 반려 사유가 아니다.
+            if (source(request, review.optionId(), review.source()) == null
+                    && (review.status() != Status.NO_RELEVANT_FACT || extracted)) {
+                errors.add("QUANTITY_SOURCE_COVERAGE: 출처 검토가 중복되거나 잘못되었습니다."); continue;
+            }
             if ((review.status() == Status.EXTRACTED && !extracted) || (review.status() == Status.NO_RELEVANT_FACT && extracted))
                 errors.add("QUANTITY_SOURCE_COVERAGE: 출처 검토 상태와 추출 사실이 다릅니다.");
             if (review.status() == Status.AMBIGUOUS) errors.add("QUANTITY_SOURCE_AMBIGUOUS: 본품·포장·출처 대응에 검토가 필요합니다.");
