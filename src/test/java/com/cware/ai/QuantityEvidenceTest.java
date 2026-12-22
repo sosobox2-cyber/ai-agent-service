@@ -230,6 +230,37 @@ class QuantityEvidenceTest {
                 .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"))
                 .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_MISMATCH"));
     }
+    @Test void allowsExtractedReviewOnlyWhenSourceRepeatsTheSameCountForQuantityOnlyRequest() {
+        var f = fact("a", "main", Measure.COUNT, Scope.TOTAL, "40", "개", "goodsName", "40구");
+        var r = request(List.of("수량"), "무항생제 유정란 40구", "유정란 40구");
+        assertThat(errors(r, extractedComposition(r, f))).isEmpty();
+        var result = AiValueContractTest.assess(r, extractedComposition(r, f));
+        assertThat(result.success()).isTrue();
+        assertThat(result.aiAssessment().quantityEvidence()).isEqualTo(extractedComposition(r, f).quantityEvidence());
+        var gift = request(List.of("수량"), "무항생제 유정란 40구", "유정란 40구 + 보관함 증정");
+        assertThat(errors(gift, extractedComposition(gift, f))).isEmpty();
+
+        // 같은 문구가 없거나, 다른 개수·곱셈·합산이 있으면 계속 반려한다.
+        for (String composition : List.of("유정란", "유정란 140구", "유정란 40구 2판 10개", "유정란 40구 x 2", "유정란 40구 + 10구", "유정란 40구 두 박스")) {
+            var other = request(List.of("수량"), "무항생제 유정란 40구", composition);
+            assertThat(errors(other, extractedComposition(other, f))).as(composition)
+                    .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"));
+        }
+        // 개당 값도 묻는 상품은 같은 문구가 있어도 완화하지 않는다.
+        for (String target : List.of("개당 수량", "개당 중량", "개당 용량")) {
+            var both = request(List.of("수량", target), "무항생제 유정란 40구", "유정란 40구");
+            assertThat(errors(both, extractedComposition(both, f))).as(target)
+                    .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"));
+        }
+    }
+    /** 사실은 상품명에서만 뽑고 구성도 EXTRACTED로 표시한 제안. */
+    private static MappingProposal extractedComposition(InferenceRequest r, Fact f) {
+        var p = proposal(r, List.of(f), "수량", "40개", Calculation.Operation.DIRECT, "개", "a");
+        var reviews = p.quantityEvidence().sourceReviews().stream().map(s -> s.source().equals("productCompositionText")
+                ? new SourceReview(s.optionId(), s.source(), Status.EXTRACTED) : s).toList();
+        return new MappingProposal(p.certain(), p.confidence(), p.mappings(), p.reason(),
+                new QuantityEvidence(p.quantityEvidence().facts(), p.quantityEvidence().bindings(), reviews));
+    }
     private static MappingProposal withReviews(MappingProposal p, List<Fact> facts, SourceReview... added) {
         List<SourceReview> reviews = new ArrayList<>(p.quantityEvidence().sourceReviews());
         reviews.addAll(Arrays.asList(added));

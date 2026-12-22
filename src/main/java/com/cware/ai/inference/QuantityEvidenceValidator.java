@@ -256,7 +256,8 @@ public final class QuantityEvidenceValidator {
                     && (review.status() != Status.NO_RELEVANT_FACT || extracted)) {
                 errors.add("QUANTITY_SOURCE_COVERAGE: 출처 검토가 중복되거나 잘못되었습니다."); continue;
             }
-            if ((review.status() == Status.EXTRACTED && !extracted) || (review.status() == Status.NO_RELEVANT_FACT && extracted))
+            if ((review.status() == Status.EXTRACTED && !extracted && !repeatsKnownCount(request, review, facts))
+                    || (review.status() == Status.NO_RELEVANT_FACT && extracted))
                 errors.add("QUANTITY_SOURCE_COVERAGE: 출처 검토 상태와 추출 사실이 다릅니다.");
             if (review.status() == Status.AMBIGUOUS) errors.add("QUANTITY_SOURCE_AMBIGUOUS: 본품·포장·출처 대응에 검토가 필요합니다.");
         }
@@ -265,6 +266,26 @@ public final class QuantityEvidenceValidator {
             if (!blank(input) && !seen.contains(key(option.optionId(), name)))
                 errors.add("QUANTITY_SOURCE_COVERAGE: 입력 출처의 검토가 누락되었습니다.");
         }
+    }
+
+    private static final Pattern COUNT_TOKEN = Pattern.compile("(?i)(?<![0-9.,])([1-9][0-9,]{0,8})\\s*(?:개(?!월)|매|장|정|캡슐|포|봉|병|팩|롤|박스|세트|묶음|통|대|마리|미|패치|피스|입|ea|pcs|p"
+            + "|알(?!루|로|칼|코)|구(?!성|매|입|분|간|역)|box)");
+    private static final Pattern MULTIPLE_COUNT = Pattern.compile("(?i)[x×*]\\s*[1-9]|[0-9]\\s*(?:개|g|ml|kg|l)?\\s*\\+\\s*[0-9가-힣]"
+            + "|(?:한|두|세(?!포)|네)\\s*(?:개(?!월)|박스|팩|세트|병|봉|포|롤|통)");
+
+    /**
+     * 상품명과 구성에 같은 "40구"가 있을 때 AI가 사실은 한쪽만 적고 검토는 둘 다 EXTRACTED로 표시하는 경우를 허용한다.
+     * 개당 중량·수량도 묻는 상품은 이 불일치가 틀린 개당 값을 걸러내므로 제외한다. 그 출처에 다른 개수나 곱셈·합산이 있어도 계속 반려한다.
+     */
+    private static boolean repeatsKnownCount(InferenceRequest request, SourceReview review, Map<String, Fact> facts) {
+        if (!request.allowedPurchaseOptions().stream().filter(TARGETS::contains).allMatch("수량"::equals)) return false;
+        String text = source(request, review.optionId(), review.source());
+        var counts = facts.values().stream().filter(f -> f.optionId().equals(review.optionId())
+                && f.measure() == Measure.COUNT && f.amount() != null).toList();
+        if (counts.stream().noneMatch(f -> countQuoteInSource(f.amount(), f.quote(), text)) || MULTIPLE_COUNT.matcher(text).find()) return false;
+        Set<String> known = new HashSet<>();
+        counts.forEach(f -> known.add(f.amount().replace(",", "")));
+        return COUNT_TOKEN.matcher(text).results().allMatch(m -> known.contains(m.group(1).replace(",", "")));
     }
 
     private static void validateBinding(MappingProposal.Entry entry, Binding binding, Map<String, Fact> facts,
