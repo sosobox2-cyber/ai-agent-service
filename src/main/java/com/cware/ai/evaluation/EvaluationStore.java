@@ -23,12 +23,14 @@ public class EvaluationStore {
     private final Map<String, Data> cache = new ConcurrentHashMap<>();
     static final class Data {
         volatile Dataset metadata;
-        final Map<String, Case> cases = new LinkedHashMap<>();
+        /** 운영 표본은 조회 중에도 늘어난다. 저장소 잠금 밖에서 순회할 때는 caseList()의 복사본을 쓴다. */
+        final Map<String, Case> cases = Collections.synchronizedMap(new LinkedHashMap<>());
         final Map<String, Run> latest = new ConcurrentHashMap<>();
         final Map<String, Map<Integer, Review>> reviews = new ConcurrentHashMap<>();
         final Map<String, Object> locks = new ConcurrentHashMap<>();
         final Map<String, Row> summaries = new ConcurrentHashMap<>();
         Data(Dataset metadata) { this.metadata = metadata; }
+        List<Case> caseList() { synchronized (cases) { return List.copyOf(cases.values()); } }
         Object lock(String caseId) { return locks.computeIfAbsent(caseId, key -> new Object()); }
     }
     public EvaluationStore(@Value("${app.evaluation.data-directory:data/evaluation}") String directory, ObjectMapper mapper) throws IOException {
@@ -155,7 +157,7 @@ public class EvaluationStore {
     public EvaluationArchive.GitSnapshot gitSnapshot(String id) throws IOException {
         Data data = data(id);
         List<EvaluationArchive.GitCase> cases = new ArrayList<>();
-        for (Case test : data.cases.values()) synchronized (data.lock(test.id())) {
+        for (Case test : data.caseList()) synchronized (data.lock(test.id())) {
             refreshCase(id, data, test.id());
             var reviews = data.reviews.getOrDefault(test.id(), Map.of()).values().stream()
                     .sorted(Comparator.comparingInt(Review::row)).toList();
@@ -198,10 +200,18 @@ public class EvaluationStore {
             }
         }
     }
-    public synchronized void backup(String id, OutputStream output) throws IOException {
+    /** 잠금은 임시 ZIP을 만드는 동안만 잡는다. 느린 다운로드가 다른 저장·조회를 막지 않게 전송은 잠금 밖에서 한다. */
+    public void backup(String id, OutputStream output) throws IOException {
+        Path archive = Files.createTempFile("evaluation-backup-", ".zip");
+        try {
+            synchronized (this) { writeArchive(id, archive); }
+            Files.copy(archive, output);
+        } finally { Files.deleteIfExists(archive); }
+    }
+    private void writeArchive(String id, Path archive) throws IOException {
         data(id);
         Path folder = folder(id);
-        try (ZipOutputStream zip = new ZipOutputStream(output); var files = Files.walk(folder)) {
+        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(archive))); var files = Files.walk(folder)) {
             for (Path file : files.filter(Files::isRegularFile).filter(p -> !p.toString().endsWith(".tmp")).toList()) {
                 zip.putNextEntry(new ZipEntry(folder.relativize(file).toString().replace('\\','/')));
                 Files.copy(file, zip); zip.closeEntry();

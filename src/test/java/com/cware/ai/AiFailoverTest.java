@@ -8,6 +8,7 @@ import com.cware.ai.service.PurchaseOptionInferenceService;
 import com.cware.ai.util.InputHashService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.*;
@@ -17,6 +18,7 @@ import org.springframework.ai.chat.metadata.*;
 import org.springframework.ai.chat.model.*;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.boot.test.system.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.ResourceAccessException;
 import java.net.SocketTimeoutException;
@@ -255,6 +257,38 @@ class AiFailoverTest {
         var lines = Files.readAllLines(temp.resolve("usage.jsonl"));
         assertThat(lines).hasSize(1);
         assertThat(mapper.readTree(lines.get(0)).path("status").asText()).isEqualTo("API_ERROR");
+    }
+
+    /** 호출 실패의 원인 종류는 로그에 남기되, 예외 메시지는 남기지 않는다. */
+    @Test @ExtendWith(OutputCaptureExtension.class)
+    void callFailureLogsCauseTypesWithoutMessages(CapturedOutput output) throws Exception {
+        when(model.call(any(Prompt.class))).thenThrow(new ResourceAccessException("private-url",
+                new javax.net.ssl.SSLHandshakeException("private-cert")));
+        var service = service("AUTO", AiRetryProperties.defaults());
+        assertThatThrownBy(() -> service.infer(request)).isInstanceOfSatisfying(InferenceException.class,
+                e -> assertThat(e.code()).isEqualTo("AI_UPSTREAM_ERROR"));
+        assertThat(output.getAll()).contains("ai_call_failed goods_id=68535109", "code=AI_UPSTREAM_ERROR",
+                "upstream_status=none", "cause=ResourceAccessException>SSLHandshakeException").doesNotContain("private-");
+    }
+
+    /** 서버 결함은 AI 장애로 바꾸지 않고 그대로 올린다. 이미 과금된 호출의 사용량은 남긴다. */
+    @Test void internalFailureIsNotReportedAsUpstreamAndKeepsUsage() throws Exception {
+        when(model.call(any(Prompt.class))).thenReturn(response(good()));
+        var broken = new AiInferenceValidator(new ResultValidator(), AiRetryProperties.defaults()) {
+            @Override public AiInferenceValidationResult validate(InferenceRequest input, MappingProposal proposal) {
+                throw new IllegalStateException("결함");
+            }
+        };
+        var logger = Fixtures.usageLogger(false, temp.resolve("usage.jsonl"));
+        loggers.add(logger);
+        var ai = new PurchaseOptionAiService(model, mapper, new PurchaseOptionPromptProvider("AUTO"), logger,
+                AiRetryProperties.defaults(), broken);
+        assertThatThrownBy(() -> ai.infer(request)).isExactlyInstanceOf(IllegalStateException.class);
+        verify(model, times(1)).call(any(Prompt.class));
+        var lines = Files.readAllLines(temp.resolve("usage.jsonl"));
+        assertThat(lines).hasSize(1);
+        assertThat(mapper.readTree(lines.get(0)).path("status").asText()).isEqualTo("INTERNAL_ERROR");
+        assertThat(mapper.readTree(lines.get(0)).path("inputTokens").asInt()).isEqualTo(1000);
     }
 
     @Test void lowConfidenceAloneDoesNotFailOverByDefault() throws Exception {

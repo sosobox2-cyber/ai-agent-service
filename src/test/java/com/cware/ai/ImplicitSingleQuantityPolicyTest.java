@@ -66,6 +66,60 @@ class ImplicitSingleQuantityPolicyTest {
                 List.of(new PurchaseOptionUnit("수량", "박스", List.of("박스")))))).isFalse();
     }
 
+    private static InferenceRequest single(String name, String notice) {
+        return new InferenceRequest("single", name, null, List.of("수량"), List.of(new SourceOption("1", "단일상품")), notice,
+                List.of(new PurchaseOptionUnit("수량", "개", List.of("개"))));
+    }
+
+    /** 사용기한·치수·"세포"는 판매 개수가 아니다. 상품명의 개월분·합산 구성과 실제 개수 표기는 계속 제외한다. */
+    @Test void ignoresPeriodsAndDimensionsButKeepsRealCounts() {
+        for (String notice : List.of("제조일로부터 24개월", "개봉 후 12 개월 이내", "크기: 43*25cm", "30 x 20 x 10 cm",
+                "30cm×20cm", "피부 세포를 보호", "사용기한 36개월, 크기 5.5x12mm"))
+            assertThat(ImplicitSingleQuantityPolicy.eligible(single("향수 50ml", notice))).as(notice).isTrue();
+        for (String notice : List.of("24개", "24개입, 사용기한 24개월", "30cm x 5매", "70g x5", "30cmx20cm x 10매", "30x20cm 3장",
+                "43*25", "두 개", "세 포"))
+            assertThat(ImplicitSingleQuantityPolicy.eligible(single("향수 50ml", notice))).as(notice).isFalse();
+        for (String name : List.of("프리바이오틱스 트리플 3개월", "삼겹살 500g+목살500g", "로션170ml + 크림50g"))
+            assertThat(ImplicitSingleQuantityPolicy.eligible(single(name, "24개월"))).as(name).isFalse();
+        for (String name : List.of("한우 1+등급 불고기 500g", "선스틱 18g SPF50+ PA++++", "베이킹소다+구연산 세제 3L"))
+            assertThat(ImplicitSingleQuantityPolicy.eligible(single(name, "24개월"))).as(name).isTrue();
+    }
+
+    /** 계란의 알·구와 box 표기는 판매 개수이므로 1개로 채우지 않는다. */
+    @Test void treatsEggAndBoxNotationAsExplicitCounts() {
+        for (String name : List.of("동물복지 유정란 20알", "무항생제 유정란 40구", "유정란 30구(한판)", "골프 패치 6box (30회분)", "패치 6 BOX"))
+            assertThat(ImplicitSingleQuantityPolicy.eligible(single(name, "국내산"))).as(name).isFalse();
+        for (String notice : List.of("2026 구매 고객", "1 구성품 확인", "재질 3 알루미늄"))
+            assertThat(ImplicitSingleQuantityPolicy.eligible(single("향수 50ml", notice))).as(notice).isTrue();
+    }
+
+    /** AI가 사용기한 36개월을 36개로 뽑아도 1개로 바로잡고, 그 출처의 검토 상태까지 맞춰 검증을 통과한다. */
+    @Test void replacesCountTakenFromShelfLifeAndAlignsSourceReview() {
+        var request = new InferenceRequest("perfume", "향수 50ml", null, List.of("수량", "개당 용량"),
+                List.of(new SourceOption("1", "단일상품")), "사용기한 36개월",
+                List.of(new PurchaseOptionUnit("수량", "개", List.of("개")), new PurchaseOptionUnit("개당 용량", "ml", List.of("ml"))));
+        var volume = new Fact("volume", "1", "main", Role.MAIN, Measure.VOLUME, Scope.ITEM, "50", "ml", "goodsName", "50ml");
+        var period = new Fact("count", "1", "main", Role.MAIN, Measure.COUNT, Scope.TOTAL, "36", "개", "productNoticeText", "36개월");
+        var capacity = new MappingProposal.Entry("1", "개당 용량", "50ml", .9, "goodsName", "50ml",
+                new Calculation(Calculation.Operation.DIRECT, "ml", List.of(new Calculation.Operand("50", "ml",
+                        new Calculation.Evidence("goodsName", "50ml"))), null));
+        var wrong = new MappingProposal.Entry("1", "수량", "36개", .9, "productNoticeText", "36개월",
+                new Calculation(Calculation.Operation.DIRECT, "개", List.of(new Calculation.Operand("36", "개",
+                        new Calculation.Evidence("productNoticeText", "36개월"))), null));
+        var reviews = List.of(new SourceReview("1", "goodsName", Status.EXTRACTED),
+                new SourceReview("1", "productNoticeText", Status.EXTRACTED),
+                new SourceReview("1", "optionName1", Status.NO_RELEVANT_FACT));
+        var normalized = ImplicitSingleQuantityPolicy.normalize(request, new MappingProposal(true, .9, List.of(capacity, wrong),
+                "사유", new QuantityEvidence(List.of(volume, period), null, reviews)));
+        assertThat(normalized.mappings()).extracting(MappingProposal.Entry::value).containsExactly("50ml", "1개");
+        assertThat(new ResultValidator().validateAiProposal(request, normalized)).isEmpty();
+        // 서버가 대체한 개수 사실이 없는데 상태가 어긋난 응답은 그대로 반려한다.
+        var inconsistent = ImplicitSingleQuantityPolicy.normalize(request, new MappingProposal(true, .9, List.of(capacity),
+                "사유", new QuantityEvidence(List.of(volume), null, reviews)));
+        assertThat(new ResultValidator().validateAiProposal(request, inconsistent))
+                .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"));
+    }
+
     @Test void keepsPhysicalEvidenceAndRejectsImplicitOneWhenAnExplicitPackExists() {
         var request = new InferenceRequest("weight", "원물 1kg", null, List.of("수량", "개당 중량"),
                 List.of(new SourceOption("1", "단일상품")), "원물 1kg",

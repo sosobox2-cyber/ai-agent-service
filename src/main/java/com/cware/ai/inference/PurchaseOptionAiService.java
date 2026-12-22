@@ -4,6 +4,7 @@ import com.cware.ai.dto.InferenceRequest;
 import com.cware.ai.dto.Calculation;
 import com.cware.ai.dto.AiCallUsage;
 import com.cware.ai.dto.AiProductData;
+import com.cware.ai.config.AiClientConfig;
 import com.cware.ai.config.AiRetryProperties;
 import java.util.function.Consumer;
 import com.cware.ai.exception.InferenceException;
@@ -99,22 +100,32 @@ public class PurchaseOptionAiService implements OptionInferenceGateway {
             }
             // 재시도 조건에 해당하지 않으면 최초 응답을 수동 검토 대상으로 반환한다.
             return review(first);
-        } catch (InferenceException e) {
-            // 이미 정의된 추론 오류는 오류 코드와 HTTP 상태를 유지한다.
-            throw e;
         } catch (JsonProcessingException e) {
             // 입력 JSON 직렬화 중 발생한 오류를 공통 JSON 처리 오류로 변환한다.
             throw parseFailure();
-        } catch (RuntimeException e) {
-            // 래핑된 원인을 순서대로 확인해 추론 오류를 보존하거나 타임아웃을 504로 변환한다.
-            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-                if (cause instanceof InferenceException safe) throw safe;
-                if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException)
-                    throw new InferenceException("AI_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "AI 응답 시간이 초과되었습니다.");
-            }
-            // 분류되지 않은 런타임 오류는 AI 서비스 호출 실패(502)로 변환한다.
-            throw new InferenceException("AI_UPSTREAM_ERROR", HttpStatus.BAD_GATEWAY, "AI 서비스 호출에 실패했습니다.");
         }
+        // AI 호출 오류는 attempt에서 이미 변환한다. 그 밖의 런타임 오류는 서버 결함이므로 AI 장애로 감추지 않고
+        // 그대로 올려 GlobalExceptionHandler가 스택과 함께 INTERNAL_ERROR(500)로 처리하게 한다.
+    }
+
+    /** 모델 호출 예외를 공개 가능한 추론 오류로 바꾼다. 원본 메시지는 전달하지 않는다. */
+    private static InferenceException callFailure(RuntimeException e) {
+        // 래핑된 원인을 순서대로 확인해 추론 오류를 보존하거나 타임아웃을 504로 변환한다.
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InferenceException safe) return safe;
+            if (cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException)
+                return new InferenceException("AI_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "AI 응답 시간이 초과되었습니다.");
+        }
+        // 분류되지 않은 호출 오류는 AI 서비스 호출 실패(502)로 변환한다.
+        return new InferenceException("AI_UPSTREAM_ERROR", HttpStatus.BAD_GATEWAY, "AI 서비스 호출에 실패했습니다.");
+    }
+
+    /** 원인 예외의 종류만 바깥쪽부터 잇는다. 메시지에는 주소·응답 내용이 섞일 수 있어 남기지 않는다. */
+    private static String causeTypes(Throwable error) {
+        var types = new ArrayList<String>();
+        for (Throwable cause = error; cause != null && types.size() < 8; cause = cause.getCause())
+            types.add(cause.getClass().getSimpleName());
+        return String.join(">", types);
     }
 
     private Attempt attempt(InferenceRequest request, String input,
@@ -134,9 +145,16 @@ public class PurchaseOptionAiService implements OptionInferenceGateway {
             response = model.call(prompt);
         } catch (RuntimeException e) {
             // API 호출 실패는 응답·검증 결과 없이 기록하고 상위 예외 처리로 전달한다.
+            long failedMs = (System.nanoTime() - started) / 1_000_000;
             usageLogger.recordInference(inferenceId, request.goodsId(), request.categoryName(), initial, mode, retryCount,
-                    retryReasons, null, "API_ERROR", null, null, (System.nanoTime() - started) / 1_000_000);
-            throw e; // 호출 오류는 LIGHT → FULL 프롬프트 재시도 대상이 아니다.
+                    retryReasons, null, "API_ERROR", null, null, failedMs);
+            InferenceException failure = callFailure(e);
+            // 키 오류(401)·요청 오류(400)·공급자 장애(5xx)·연결·인증서 문제를 로그에서 구분할 수 있게 한다.
+            LOG.warn("ai_call_failed goods_id={} mode={} attempt={} code={} upstream_status={} cause={} elapsed_ms={}",
+                    request.goodsId(), mode, retryCount + 1, failure.code(),
+                    failure instanceof AiClientConfig.UpstreamHttpException http ? http.upstreamStatus() : "none",
+                    causeTypes(e), failedMs);
+            throw failure; // 호출 오류는 LIGHT → FULL 프롬프트 재시도 대상이 아니다.
         }
         long elapsedMs = (System.nanoTime() - started) / 1_000_000;
         MappingProposal proposal = null;
@@ -159,6 +177,11 @@ public class PurchaseOptionAiService implements OptionInferenceGateway {
             validation = new AiInferenceValidationResult(List.of(
                     new AiInferenceValidationResult.ValidationError(AiRetryReason.INVALID_RESPONSE,
                             truncated == null ? "AI 응답 형식이 잘못되었거나 응답이 완료되지 않았습니다." : truncated.getMessage())));
+        } catch (RuntimeException e) {
+            // 응답은 이미 과금됐으므로 서버 결함으로 처리하지 못해도 사용량은 남긴다. 예외는 그대로 전달한다.
+            usageLogger.recordInference(inferenceId, request.goodsId(), request.categoryName(), initial, mode, retryCount,
+                    retryReasons, null, "INTERNAL_ERROR", response, proposal, elapsedMs);
+            throw e;
         }
         // LIGHT 검증 실패에 한해, 재시도가 활성화되고 최대 횟수가 1이면 FULL 재시도를 예정한다.
         // 출력 한도 초과는 FULL이 더 긴 응답을 요구하므로 재시도하지 않는다.

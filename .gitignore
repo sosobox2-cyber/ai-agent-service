@@ -2,6 +2,7 @@ target/
 .idea/
 *.iml
 .env
+bin/*.env
 *.log
 logs/
 data/

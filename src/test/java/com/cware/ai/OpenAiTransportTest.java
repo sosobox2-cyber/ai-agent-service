@@ -7,6 +7,8 @@ import com.cware.ai.inference.AiUsageLogger;
 import com.cware.ai.inference.PurchaseOptionPromptMode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.*;
 import org.springframework.ai.openai.*;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.http.*;
@@ -62,8 +64,10 @@ class OpenAiTransportTest {
         assertThat(ai.infer(Fixtures.request())).isEqualTo(Fixtures.proposal());
         server.verify();
     }
-    @Test void statusErrorsHaveSafeCodesAndAreNotRetried() throws Exception {
-        for (HttpStatus status: new HttpStatus[]{HttpStatus.TOO_MANY_REQUESTS,HttpStatus.INTERNAL_SERVER_ERROR,HttpStatus.GATEWAY_TIMEOUT}) {
+    @Test @ExtendWith(OutputCaptureExtension.class)
+    void statusErrorsHaveSafeCodesAndAreNotRetried(CapturedOutput output) throws Exception {
+        for (HttpStatus status: new HttpStatus[]{HttpStatus.UNAUTHORIZED,HttpStatus.BAD_REQUEST,
+                HttpStatus.TOO_MANY_REQUESTS,HttpStatus.INTERNAL_SERVER_ERROR,HttpStatus.GATEWAY_TIMEOUT}) {
             RestClient.Builder builder=RestClient.builder();
             MockRestServiceServer server=MockRestServiceServer.bindTo(builder).build();
             server.expect(requestTo("https://api.openai.com/v1/chat/completions"))
@@ -74,7 +78,10 @@ class OpenAiTransportTest {
             assertThatThrownBy(() -> ai.infer(Fixtures.request())).isInstanceOfSatisfying(InferenceException.class,
                     e -> { assertThat(e.code()).isEqualTo(expected); assertThat(e.getMessage()).doesNotContain("sensitive"); });
             server.verify();
+            // 응답에는 없는 실제 HTTP 상태를 서버 로그에서 확인할 수 있어야 한다.
+            assertThat(output.getAll()).contains("code=" + expected + " upstream_status=" + status.value());
         }
+        assertThat(output.getAll()).doesNotContain("sensitive-upstream-body", "test-placeholder");
     }
     private OpenAiChatModel model(RestClient.Builder builder) {
         return OpenAiChatModel.builder().openAiApi(OpenAiApi.builder().apiKey("test-placeholder")

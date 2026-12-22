@@ -66,6 +66,7 @@ purchase-option:
 | REVIEW_REQUIRED | 추가 호출 없이 검토 필요로 최종 처리 |
 | OUTPUT_TRUNCATED | `finish_reason=length`로 응답이 잘림. 재시도하지 않고 `AI_OUTPUT_TRUNCATED`를 반환 |
 | API_ERROR | 기존 API 오류 처리 |
+| INTERNAL_ERROR | 응답은 받았지만 서버 코드 오류로 처리 실패. 재시도 없이 HTTP 500 `INTERNAL_ERROR` 반환 |
 
 출력 한도 초과는 형식 오류와 구분합니다. `max_tokens`에 도달해 잘린 응답은 같은 입력으로 다시 호출해도 동일하게 잘리며, FULL은 `calculation`까지 요구해 응답이 더 길어지므로 전환이 무의미합니다. 따라서 LIGHT라도 FULL로 재시도하지 않고 사용량만 기록한 뒤 HTTP 413 `AI_OUTPUT_TRUNCATED`로 반환합니다. 호출자는 한 요청의 단품 수나 허용 구매옵션 수를 줄여 다시 시도해야 합니다. 실제 `finish_reason`은 `ai_response_unusable` 경고 로그에 남습니다.
 

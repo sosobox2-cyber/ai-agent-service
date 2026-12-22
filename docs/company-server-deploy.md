@@ -99,9 +99,23 @@ curl -s -X POST "$URL" -H 'Content-Type: application/json' -H "X-API-Key: $AI_AG
 |---|---|
 | 시작 실패 | `logs/ai-agent.log`, `logs/start.out`. `Service API key ... must be configured`면 `AI_AGENT_API_KEY`가 비었거나 ID와 같다 |
 | `AI_NOT_CONFIGURED` | `OPENAI_API_KEY` 누락 |
-| `AI_UPSTREAM_ERROR`, `AI_TIMEOUT` | 방화벽·프록시·회사 인증서 |
+| `AI_UPSTREAM_ERROR`, `AI_TIMEOUT` | `logs/ai-agent.log`의 `ai_call_failed` 줄. 아래 표 참고 |
+| `INTERNAL_ERROR` | 서버 코드 오류. `logs/ai-agent.log`의 예외 스택 |
 | `AI_RATE_LIMIT` | OpenAI 계정의 크레딧·한도 |
 | `RATE_LIMIT_EXCEEDED` | `AI_AGENT_RATE_LIMIT_PER_MINUTE` |
+
+`ai_call_failed`의 `upstream_status`는 OpenAI가 돌려준 HTTP 상태, `cause`는 예외 종류다.
+
+| 값 | 원인 |
+|---|---|
+| `upstream_status=401` | OpenAI 키 오류·만료 |
+| `upstream_status=400`, `404` | 요청 형식 또는 모델 설정 |
+| `upstream_status=403` | OpenAI 권한 또는 프록시 차단 |
+| `upstream_status=5xx` | OpenAI 또는 중간 프록시 장애 |
+| `cause`에 `UnknownHostException` | DNS·프록시 |
+| `cause`에 `ConnectException` | 방화벽 거부 |
+| `cause`에 `SSLHandshakeException` | 회사 인증서 |
+| `cause`에 `SocketTimeoutException` | `elapsed_ms`가 연결 제한(기본 5초) 근처면 방화벽 차단, 읽기 제한(기본 30초) 근처면 응답 지연 |
 
 ### 요청·응답 원문 보기
 
@@ -143,7 +157,7 @@ grep '"goodsId":"상품코드"' ai-trace.jsonl | tail -1
 - 4절 확인이 끝난 뒤 호출하는 쪽의 주소와 키를 연결한다. 읽기 타임아웃은 90초 이상으로 둔다.
 - [API 명세](../src/main/resources/static/api-reference.md)의 운영 주소를 회사 주소로 바꾼다.
 - Railway는 평가용으로 유지한다. 저장소의 평가 스크립트는 계속 Railway를 사용한다.
-- 운영 표본은 회사 서버의 `data/evaluation`에 쌓인다. 평가 API의 데이터셋 백업 ZIP을 받아 Railway 평가 화면에서 가져와 검토한다.
+- 운영 표본은 회사 서버의 `data/evaluation`에 쌓인다. 데이터셋이 월별(1,000건 초과 시 추가)로 나뉘므로, 검토할 달의 백업 ZIP을 평가 API로 받아 Railway 평가 화면에서 가져온다.
 
 ```sh
 EVAL=http://127.0.0.1:$PORT/api/v1/evaluation/datasets

@@ -165,6 +165,7 @@ public class BlobEvaluationStore extends EvaluationStore {
         });
         return dataset;
     }
+    // 운영 표본은 파일 저장소에서만 쌓이므로 여기서는 추론 요청이 이 잠금을 기다리지 않는다.
     @Override public synchronized void backup(String id,OutputStream output) throws IOException {
         data(id); String root=prefix(id); State state=state(id);
         try(var zip=new ZipOutputStream(output)) {

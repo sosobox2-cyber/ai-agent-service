@@ -124,7 +124,7 @@ purchase-option:
 
 최종 승인은 `app.inference.confidence-threshold=0.80` 기준입니다. `certain=true`, 전체 및 개별 confidence 유효·기준 이상, 제안 검증과 조립 결과 검증 통과가 필요합니다. 최상위 response.confidence는 유효한 전체 및 개별 신뢰도의 최솟값입니다. 숫자는 AI 자체 평가이며 통계적 정답 확률이 아닙니다.
 
-v37부터 원본 단품이 정확히 하나이고 이름이 `단일상품`·`단품`, 상품명·정보고시·구성에 명시적 판매 개수나 포장 수가 없으며 요청 단위가 `개`를 허용하면 서버가 `수량=1개`를 정책 근거로 보완합니다. 다른 구매옵션의 AI 불확실 판정이나 검증 오류는 이 규칙으로 해제하지 않습니다. 여러 단품·명시된 팩/박스/세트·수량 충돌은 기존 근거 검사를 따릅니다. 테스트 모드 결과는 여전히 자동 적용되지 않습니다.
+v37부터 원본 단품이 정확히 하나이고 이름이 `단일상품`·`단품`, 상품명·정보고시·구성에 명시적 판매 개수나 포장 수가 없으며 요청 단위가 `개`를 허용하면 서버가 `수량=1개`를 정책 근거로 보완합니다. 사용기한(`24개월`)과 가로×세로 치수(`43*25cm`)는 판매 개수로 보지 않습니다. 계란의 `20알`·`40구`와 `6box`는 판매 개수로 보아 1개로 보완하지 않습니다. 단, 상품명의 `3개월`(3개월분)과 `500g+목살500g` 같은 합산 표기가 있으면 보완하지 않습니다. AI가 사용기한 등에서 개수를 뽑았으면 서버의 1개로 대체하고 그 출처의 검토 상태도 맞춥니다. 다른 구매옵션의 AI 불확실 판정이나 검증 오류는 이 규칙으로 해제하지 않습니다. 여러 단품·명시된 팩/박스/세트·수량 충돌은 기존 근거 검사를 따릅니다. 테스트 모드 결과는 여전히 자동 적용되지 않습니다.
 
 v38부터 단일 본품의 구성 원문에 낱개 용량 × 포장 내 개수 × 판매 포장 수가 명시되고 AI가 바깥 포장 수와 낱개 용량을 제안하면, 서버는 같은 본품 근거를 연결해 포장당 용량으로 계산할 수 있습니다. `50ml×30포×4세트`는 `수량=4세트`, `개당 용량=1500ml`이며 계산식·세 계층의 사실·다른 출처의 충돌을 검증합니다. 근거가 모호하거나 충돌하면 자동 승인하지 않습니다.
 
@@ -324,6 +324,8 @@ API 키가 없으면 OpenAI를 호출하는 대신 AI_NOT_CONFIGURED/503을 던�
 | 지원하지 않거나 누락된 Content-Type | UNSUPPORTED_MEDIA_TYPE / 415 |
 | 미처리 예외 | INTERNAL_ERROR / 500 |
 
+AI 호출이 실패하면 서버 로그에 `ai_call_failed` 한 줄(상품코드, 모드, 오류 코드, 외부 HTTP 상태 `upstream_status`, 예외 종류 `cause`, 소요 시간)을 WARN으로 남깁니다. 예외 메시지와 외부 응답 본문은 남기지 않습니다. 응답을 받은 뒤 서버 코드에서 난 오류는 AI 장애로 바꾸지 않고 INTERNAL_ERROR로 처리합니다.
+
 SafeErrorHandler는 외부 오류 본문·헤더를 읽어 에러에 포함하지 않습니다. GlobalExceptionHandler는 예외 응답의 상품 ID·해시를 null, 출처를 NONE, 사용량을 빈 목록으로 반환합니다. 405·415는 호출자 오류이므로 상태·메서드·URI만 WARN 한 줄로 기록합니다. 그 밖의 미처리 MVC 예외는 포괄 예외 처리기에서 500이 되고 ERROR 스택으로 기록됩니다.
 
 ## 8. AI Usage와 예상 비용
@@ -362,7 +364,7 @@ Usage는 ChatResponse.metadata.usage의 실제 입력·출력·전체 값을 읽
 | inputTokens / cachedTokens / outputTokens / totalTokens | 실제 응답 usage, 없으면 null |
 | certain / confidence / mappingCount | 파싱한 제안의 판단·전체 신뢰도·매핑 수, 없으면 null |
 | elapsedMs | model.call() 직전부터 응답 또는 예외까지의 밀리초, 파싱·검증·저장 제외 |
-| status | SUCCESS / VALIDATION_ERROR / REVIEW_REQUIRED / API_ERROR |
+| status | SUCCESS / VALIDATION_ERROR / REVIEW_REQUIRED / OUTPUT_TRUNCATED / API_ERROR / INTERNAL_ERROR |
 | initialPromptMode / finalPromptMode | 최초 모드 / 현재 또는 예정 마지막 모드 |
 | retryCount | 최초 0, 추가 FULL 1 |
 | retryReason / retryReasons | 첫 사유 / 사유 목록 |
@@ -378,6 +380,7 @@ Usage는 ChatResponse.metadata.usage의 실제 입력·출력·전체 값을 읽
 | REVIEW_REQUIRED | 더 호출하지 않고 불확실·검증 실패·신뢰도 미달 |
 | OUTPUT_TRUNCATED | `finish_reason=length`로 잘린 응답. 재시도 없이 `AI_OUTPUT_TRUNCATED` 반환 |
 | API_ERROR | model.call() 예외, 받은 usage와 제안 없음 |
+| INTERNAL_ERROR | 응답은 받았지만 서버 코드 오류로 처리 실패. 받은 usage는 기록 |
 
 ### 출력 한도 초과
 
@@ -444,7 +447,9 @@ Docker 이미지의 /app는 root가 만들고 실행자는 app 사용자이며 l
 평가 기능(`app.evaluation.enabled=true`)이 켜져 있고 파일 저장소를 쓰면, 운영 추론 API(`/infer`)의 실제 AI 승인 결과 일부를 평가 데이터셋 "운영 표본"(sourceHash `production-sample`)에 저장합니다. 평가 화면에서 실행한 결과는 표본에 넣지 않습니다.
 
 - 자동 적용 결과(`autoApplyCandidate=true`)는 10%, 정책 보류 결과(`ACCEPTED_REVIEW_POLICY`)는 5%를 무작위로 저장합니다. 반려와 테스트 모드는 저장하지 않습니다.
-- 사례 ID는 `pYYYYMMDD-xxxxxxxx`(서울 날짜)입니다. 기본 보관 기한은 없습니다. `retention-days`를 양수로 설정하면, 그 일수가 지난 표본을 하루 한 번 표본을 저장할 때 함께 지웁니다.
+- 데이터셋은 "운영 표본 2026-12"처럼 월별로 나눕니다. 한 데이터셋이 1,000건이 되면 "운영 표본 2026-12 (2)"로 이어 저장합니다. 백업을 복원할 수 있는 크기와 서버 메모리를 넘지 않게 하기 위해서입니다. 2026-12-22 이전의 "운영 표본"은 그대로 두며 더 쌓지 않습니다.
+- 사례 ID는 `pYYYYMMDD-xxxxxxxx`(서울 날짜)입니다. 기본 보관 기한은 없습니다. `retention-days`를 양수로 설정하면, 그 일수가 지난 표본을 모든 월의 데이터셋에서 하루 한 번 표본을 저장할 때 함께 지웁니다.
+- 저장은 별도 스레드에서 하므로 추론 응답이 저장을 기다리지 않습니다. 저장이 밀려 대기 100건을 넘으면 그 표본만 버리고 경고 로그를 남깁니다.
 - 저장 내용은 요청 전체(goodsId, 상품명, 정보고시, 구성, 단품명)와 응답입니다. 호출이 `compact=true`여도 표본에는 줄이기 전 전체 응답을 저장합니다. 개인정보는 없지만 상품 식별정보가 있으므로 평가 API 접근 제한을 유지합니다.
 - 기준값은 비어 있습니다. 평가 화면에서 정답을 확정하고 git-snapshot을 받으면 `node scripts/eval-metrics.cjs --snapshot <스냅샷.json>`으로 검토된 사례의 오승인율을 집계할 수 있습니다.
 - 저장에 실패해도 API 응답은 바뀌지 않고 `production_sample_failed` 경고 로그만 남습니다.
@@ -457,7 +462,7 @@ Docker 이미지의 /app는 root가 만들고 실행자는 app 사용자이며 l
 | `app.evaluation.production-sample.review-policy-rate` | 0.05 |
 | `app.evaluation.production-sample.retention-days` | 0 (기한 없음) |
 
-- 배포 주의: 운영(Railway)은 평가 저장 경로 `/app/data/evaluation`에 볼륨을 연결해 "운영 표본"을 포함한 평가 데이터가 재배포 후에도 유지됩니다. 볼륨이 없는 환경에서는 배포할 때마다 데이터가 지워지므로 배포 전에 백업하고 배포 후 복원해야 합니다. 이때 복원 전에 들어온 표본은 새 "운영 표본" 데이터셋에 따로 쌓이므로, 복원을 트래픽보다 먼저 끝내는 것이 좋습니다.
+- 배포 주의: 운영(Railway)은 평가 저장 경로 `/app/data/evaluation`에 볼륨을 연결해 "운영 표본"을 포함한 평가 데이터가 재배포 후에도 유지됩니다. 볼륨이 없는 환경에서는 배포할 때마다 데이터가 지워지므로 배포 전에 백업하고 배포 후 복원해야 합니다. 이때 복원 전에 들어온 표본은 새 데이터셋에 따로 쌓이므로, 복원을 트래픽보다 먼저 끝내는 것이 좋습니다.
 
 ## 11. 관련 자료와 검증 근거
 

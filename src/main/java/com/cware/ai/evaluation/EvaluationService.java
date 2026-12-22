@@ -43,7 +43,9 @@ public class EvaluationService {
         String needle = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
         Map<String, Long> counts = new LinkedHashMap<>();
         List<Row> filtered = new ArrayList<>();
-        for (Case test : data.cases.values()) {
+        // 조회 중에 운영 표본이 추가돼도 목록과 건수가 같은 시점을 보도록 복사본을 쓴다.
+        List<Case> cases = data.caseList();
+        for (Case test : cases) {
             Row row = data.summaries.getOrDefault(test.id(), summarize(test, data.latest.get(test.id()), data.reviews.getOrDefault(test.id(), Map.of())));
             counts.merge(row.state(), 1L, Long::sum);
             counts.merge("CONFIRMED_ROWS", (long) row.confirmed(), Long::sum);
@@ -53,7 +55,7 @@ public class EvaluationService {
                     || (target != null && !target.isBlank() && test.references().stream().noneMatch(r -> r.target().equals(target)))) continue;
             filtered.add(row);
         }
-        counts.put("TOTAL", (long) data.cases.size());
+        counts.put("TOTAL", (long) cases.size());
         int current = Math.max(1, page), from = (int) Math.min(filtered.size(), (long) (current - 1) * pageSize);
         return new Page(filtered.subList(from, Math.min(filtered.size(), from + pageSize)), filtered.size(), current, pageSize, counts);
     }

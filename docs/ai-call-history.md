@@ -56,6 +56,7 @@ Java 17, Spring AI 1.1.8의 `OpenAiChatModel` / Chat Completions를 사용한다
 | `VALIDATION_ERROR` | LIGHT 결과가 기존 검증에 실패해 FULL로 넘어가는 호출 |
 | `REVIEW_REQUIRED` | 최종 결과 불확실, 검증 실패 또는 적용 confidence 기준 미달 |
 | `API_ERROR` | API 호출 예외. Usage와 AI 결과는 `null` |
+| `INTERNAL_ERROR` | 응답은 받았지만 서버 코드 오류로 처리 실패. 받은 Usage는 기록 |
 
 `finalPromptMode=FULL`인 LIGHT 행은 FULL 전환 예정이라는 뜻이다. 프로세스가 중단되면 FULL 행이 없을 수 있다. 분석 시 동일 `inferenceId`의 마지막 행으로 완료 여부를 확인한다.
 

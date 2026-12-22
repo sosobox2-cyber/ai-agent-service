@@ -48,10 +48,20 @@ public class AiClientConfig {
         public void handleError(URI url, HttpMethod method, ClientHttpResponse response) throws IOException {
             // 응답 본문과 헤더를 읽거나 오류 메시지에 포함하지 않는다.
             int status = response.getStatusCode().value();
-            if (status == 429) throw new InferenceException("AI_RATE_LIMIT", HttpStatus.TOO_MANY_REQUESTS, "AI 호출 한도를 초과했습니다.");
+            if (status == 429) throw new UpstreamHttpException("AI_RATE_LIMIT", HttpStatus.TOO_MANY_REQUESTS, "AI 호출 한도를 초과했습니다.", status);
             if (status == 408 || status == 504)
-                throw new InferenceException("AI_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "AI 응답 시간이 초과되었습니다.");
-            throw new InferenceException("AI_UPSTREAM_ERROR", HttpStatus.BAD_GATEWAY, "AI 서비스 호출에 실패했습니다.");
+                throw new UpstreamHttpException("AI_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "AI 응답 시간이 초과되었습니다.", status);
+            throw new UpstreamHttpException("AI_UPSTREAM_ERROR", HttpStatus.BAD_GATEWAY, "AI 서비스 호출에 실패했습니다.", status);
         }
+    }
+
+    /** 공급자가 실제로 돌려준 HTTP 상태를 서버 로그용으로만 보존한다. API 응답에는 노출하지 않는다. */
+    public static final class UpstreamHttpException extends InferenceException {
+        private final int upstreamStatus;
+        UpstreamHttpException(String code, HttpStatus status, String message, int upstreamStatus) {
+            super(code, status, message);
+            this.upstreamStatus = upstreamStatus;
+        }
+        public int upstreamStatus() { return upstreamStatus; }
     }
 }
