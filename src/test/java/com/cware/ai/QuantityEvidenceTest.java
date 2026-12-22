@@ -253,6 +253,35 @@ class QuantityEvidenceTest {
                     .anyMatch(e -> e.startsWith("QUANTITY_SOURCE_COVERAGE"));
         }
     }
+    @Test void treatsCountRightAfterPhysicalAmountAsSaleCountEvenWhenAiMarksItAsPackContent() {
+        for (String name : List.of("캔김 30g 6개", "어묵바 280gx6팩", "세제 1,000ml x 6병")) {
+            var r = request(List.of("수량"), name, name);
+            var p = packScoped(r, "6");
+            var result = AiValueContractTest.assess(r, p);
+            assertThat(result.validationErrors()).as(name).isEmpty();
+            assertThat(result.success()).as(name).isTrue();
+            // AI가 낸 근거는 그대로 남긴다.
+            assertThat(result.aiAssessment().quantityEvidence()).isEqualTo(p.quantityEvidence());
+        }
+        // 물리량 뒤가 아니거나, 세트·마스크·시트류이거나, 다른 개수·곱셈·합산이 있으면 계속 반려한다.
+        for (String name : List.of("캡슐세제 6개", "선물세트 30g 6개", "마스크 25ml x 6개", "팩 시트 25ml x 6개", "새우까스 1kg (6개입)",
+                "캔김 30g 6개 2박스", "캔김 30g 6개 x 2", "캔김 30g 6개 + 김자반")) {
+            var r = request(List.of("수량"), name, null);
+            assertThat(errors(r, packScoped(r, "6"))).as(name).isNotEmpty();
+        }
+        // 구성의 개수가 다르거나 AI가 다른 숫자를 수량으로 냈을 때도 반려한다.
+        var other = request(List.of("수량"), "캔김 30g 6개", "캔김 30g 9개");
+        assertThat(errors(other, packScoped(other, "6"))).isNotEmpty();
+        var wrong = request(List.of("수량"), "캔김 30g 6개", null);
+        assertThat(errors(wrong, packScoped(wrong, "30"))).isNotEmpty();
+    }
+    /** 상품명의 개수를 PACK으로 분류하고 수량으로 낸 제안. 연결은 서버가 만든다. */
+    private static MappingProposal packScoped(InferenceRequest r, String amount) {
+        var f = fact("a", "main", Measure.COUNT, Scope.PACK, amount, "개", "goodsName", r.goodsName());
+        var p = proposal(r, List.of(f), "수량", amount + "개", Calculation.Operation.DIRECT, "개", "a");
+        return new MappingProposal(p.certain(), p.confidence(), p.mappings(), p.reason(),
+                new QuantityEvidence(p.quantityEvidence().facts(), null, p.quantityEvidence().sourceReviews()));
+    }
     /** 사실은 상품명에서만 뽑고 구성도 EXTRACTED로 표시한 제안. */
     private static MappingProposal extractedComposition(InferenceRequest r, Fact f) {
         var p = proposal(r, List.of(f), "수량", "40개", Calculation.Operation.DIRECT, "개", "a");

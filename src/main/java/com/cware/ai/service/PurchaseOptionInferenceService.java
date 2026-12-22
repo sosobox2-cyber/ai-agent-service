@@ -98,12 +98,16 @@ public class PurchaseOptionInferenceService {
         // 원문이 합산(x5 + x5)이나 한 포장 판매(4P세트, 1박스)로 해석이 갈리는 수량은 값이 있어도 사람 확인 후 적용한다.
         List<String> ambiguous = !held.contains("수량") && !omitted.contains("수량")
                 && AmbiguousQuantityPolicy.ambiguous(request, mappings) ? List.of("수량") : List.of();
-        if (!held.isEmpty() || !omitted.isEmpty() || !ambiguous.isEmpty()) {
-            List<String> targets = new ArrayList<>(held); targets.addAll(omitted); targets.addAll(ambiguous);
+        // 수량이 맞아도 개당 값이 포장 전체와 낱개 사이에서 뒤바뀐 것으로 보이면(90롤(3팩), 30봉(1박스)) 사람 확인 후 적용한다.
+        List<String> perUnit = AmbiguousQuantityPolicy.ambiguousPerUnit(request, mappings).stream()
+                .filter(t -> !held.contains(t) && !omitted.contains(t)).toList();
+        if (!held.isEmpty() || !omitted.isEmpty() || !ambiguous.isEmpty() || !perUnit.isEmpty()) {
+            List<String> targets = new ArrayList<>(held); targets.addAll(omitted); targets.addAll(ambiguous); targets.addAll(perUnit);
             List<String> causes = new ArrayList<>();
             if (!held.isEmpty()) causes.add("사람 확인 대상 구매옵션(" + String.join(", ", held) + ")");
             if (!omitted.isEmpty()) causes.add("생략된 구매옵션(" + String.join(", ", omitted) + ")");
             if (!ambiguous.isEmpty()) causes.add("원문 표기상 합산·포장 단위로 해석이 갈리는 수량");
+            if (!perUnit.isEmpty()) causes.add("원문 표기상 포장 전체·낱개 기준이 갈리는 개당 값(" + String.join(", ", perUnit) + ")");
             String reason = "서버 검증은 통과했지만 " + String.join(", ", causes) + "이 있어 자동 적용 후보에서 제외했습니다.";
             return diagnose(new InferenceResponse(request.goodsId(), true, false, confidence, mappings, items,
                     proposal.reason(), List.of(), null, hash, properties.promptVersion(), source),

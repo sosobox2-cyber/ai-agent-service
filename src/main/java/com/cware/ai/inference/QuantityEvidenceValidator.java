@@ -29,7 +29,7 @@ public final class QuantityEvidenceValidator {
         Map<String, Fact> facts = new LinkedHashMap<>();
         Map<String, String> values = new HashMap<>();
         Map<String, Role> roles = new HashMap<>();
-        for (Fact fact : context.facts()) {
+        for (Fact fact : SaleCountScope.correct(request, proposal)) {
             if (fact == null || blank(fact.id()) || blank(fact.componentId()) || blank(fact.optionId())
                     || fact.role() == null || fact.measure() == null || fact.scope() == null || blank(fact.unit())
                     || blank(fact.source()) || blank(fact.quote()) || fact.quote().length() > 500

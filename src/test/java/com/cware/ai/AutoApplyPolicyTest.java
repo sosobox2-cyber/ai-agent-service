@@ -182,6 +182,49 @@ class AutoApplyPolicyTest {
         assertThat(AmbiguousQuantityPolicy.ambiguous(request.apply("머그 4P세트"), List.of())).isFalse();
     }
 
+    @Test void holdsPerPackCountWhenItIsTheTotalOfSeveralPacks() {
+        // 90롤이 3팩에 나뉜 상품이다(정답 30롤). AI가 전체 개수를 팩당 개수로 냈다. 값은 그대로 두고 사람 확인으로 보낸다.
+        var request = new InferenceRequest("policy", "녹차 화장지 25m 90롤(3팩)", null, List.of("개당 수량", "수량"),
+                List.of(new SourceOption("1", "단일상품")), "검증용 상품 정보", List.of());
+        var proposal = Fixtures.grounded(request, new MappingProposal(true, .95, List.of(
+                new MappingProposal.Entry("1", "개당 수량", "90롤", .95), new MappingProposal.Entry("1", "수량", "3개", .95)), "수량 판단"));
+        var held = new PurchaseOptionInferenceService(new RequestValidator(), ignored -> proposal, new ResultValidator(),
+                new InputHashService(new ObjectMapper()), Fixtures.properties(HELD, OMISSION)).infer(request);
+        assertThat(held.validationErrors()).isEmpty();
+        assertThat(held.success()).isTrue();
+        assertThat(held.autoApplyCandidate()).isFalse();
+        assertThat(held.serverAssessment().decisionCode()).isEqualTo("ACCEPTED_REVIEW_POLICY");
+        assertThat(held.serverAssessment().reviewTargets()).containsExactly("개당 수량");
+        assertThat(held.serverAssessment().reason()).contains("개당 값(개당 수량)");
+        assertThat(held.items().get(0).purchaseOptions()).containsEntry("개당 수량", "90롤");
+    }
+
+    @Test void ambiguousPerUnitPatterns() {
+        // 전체 개수를 팩당 개수로 낸 경우만 보류한다. 나눈 값이거나 포장이 하나면 보류하지 않는다.
+        assertThat(perUnit("화장지 90롤(3팩)", "수량", "3개", "개당 수량", "90롤")).containsExactly("개당 수량");
+        assertThat(perUnit("화장지 90롤(3팩)", "수량", "3개", "개당 수량", "30롤")).isEmpty();
+        assertThat(perUnit("화장지 30롤(1팩)", "수량", "1개", "개당 수량", "30롤")).isEmpty();
+        assertThat(perUnit("화장지 30롤 3팩", "수량", "3개", "개당 수량", "30롤")).isEmpty();
+        // 박스로 팔면서 한 봉의 무게를 낸 경우만 보류한다. 박스 전체 무게나 봉 단위 판매는 보류하지 않는다.
+        assertThat(perUnit("견과 30봉(1박스) 1봉당 16g", "수량", "1박스", "개당 중량", "16g")).containsExactly("개당 중량");
+        assertThat(perUnit("음료 24병(2박스) 500ml", "수량", "2박스", "개당 용량", "500ml")).containsExactly("개당 용량");
+        assertThat(perUnit("견과 30봉(1박스) 1봉당 16g", "수량", "1박스", "개당 중량", "480g")).isEmpty();
+        assertThat(perUnit("견과 30봉(1박스) 1봉당 16g", "수량", "30개", "개당 중량", "16g")).isEmpty();
+        assertThat(perUnit("견과 30봉 1봉당 16g", "수량", "1박스", "개당 중량", "16g")).isEmpty();
+        // 수량이 없거나 단품이 여러 개면 이 규칙을 쓰지 않는다.
+        assertThat(perUnit("화장지 90롤(3팩)", "색상", "흰색", "개당 수량", "90롤")).isEmpty();
+        var two = new InferenceRequest("p", "화장지 90롤(3팩)", null, List.of("수량", "개당 수량"),
+                List.of(new SourceOption("1", "흰색"), new SourceOption("2", "녹색")), "정보", List.of());
+        assertThat(AmbiguousQuantityPolicy.ambiguousPerUnit(two, List.of(mapping("수량", "3개"), mapping("개당 수량", "90롤")))).isEmpty();
+    }
+    private static List<String> perUnit(String name, String target1, String value1, String target2, String value2) {
+        var request = new InferenceRequest("p", name, null, List.of(target1, target2), List.of(new SourceOption("1", "단일상품")), "정보", List.of());
+        return AmbiguousQuantityPolicy.ambiguousPerUnit(request, List.of(mapping(target1, value1), mapping(target2, value2)));
+    }
+    private static OptionMapping mapping(String target, String value) {
+        return new OptionMapping("1", "단일상품", target, value, .95, null, null, null);
+    }
+
     @Test void rejectionStaysRejection() {
         var proposal = new MappingProposal(true, .50, List.of(new MappingProposal.Entry("1", "색상", "블랙", .50)), "낮은 신뢰도");
         var rejected = infer(List.of("색상", "사이즈"), proposal);
